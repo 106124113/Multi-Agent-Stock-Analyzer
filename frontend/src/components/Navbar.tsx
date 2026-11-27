@@ -60,7 +60,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   };
 
   return (
-    <header className="sticky top-0 z-50 h-16 border-b border-[#dee1e6] dark:border-white/10 bg-white/95 dark:bg-[#0a0b0d]/95 backdrop-blur-md transition-colors duration-200">
+    <header className="sticky top-0 z-50 h-16 border-b border-[#dee1e6] dark:border-white/10 bg-white/95 dark:bg-[#0a0b0d]/95 backdrop-blur-md transition-colors duration-150">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-full flex items-center justify-between">
         {/* Brand */}
         <div
@@ -70,40 +70,40 @@ export const Navbar: React.FC<NavbarProps> = ({
           <img
             src={logoImg}
             alt="EquiAgentic Logo"
-            className="w-8 h-8 rounded-lg object-contain bg-white dark:bg-white/5 shrink-0 border border-[#dee1e6] dark:border-white/15 p-0.5 shadow-sm"
+            className="w-8 h-8 rounded-lg object-contain bg-white dark:bg-white/5 shrink-0 border border-[#dee1e6] dark:border-white/15 p-0.5"
           />
           <div className="flex items-center gap-1.5">
-            <span className="font-display font-bold text-[#0a0b0d] dark:text-white tracking-tight text-base sm:text-lg">
-              EQUI<span className="text-[#0052ff]">AGENTIC</span>
+            <span className="font-display font-semibold text-[#0a0b0d] dark:text-white tracking-tight text-base sm:text-lg">
+              Equi<span className="text-[#0052ff]">Agentic</span>
             </span>
           </div>
         </div>
 
-        {/* Center Nav Links - Coinbase Pill Geometry */}
-        <nav className="hidden md:flex items-center gap-1.5 p-1 rounded-full bg-[#f7f7f7] dark:bg-white/5 border border-[#dee1e6] dark:border-white/10">
+        {/* Center Nav Links */}
+        <nav className="hidden md:flex items-center gap-1 p-1 rounded-full bg-[#f7f7f7] dark:bg-white/5 border border-[#dee1e6] dark:border-white/10">
           <button
             type="button"
             onClick={onHomeClick}
-            className={`px-4 py-1.5 rounded-full text-xs font-semibold transition-all duration-150 flex items-center gap-1.5 cursor-pointer ${
+            className={`px-4 py-1.5 rounded-full text-xs font-medium transition-colors duration-150 flex items-center gap-2 cursor-pointer ${
               activeTab === 'catalog'
                 ? 'bg-white dark:bg-white/15 text-[#0a0b0d] dark:text-white shadow-sm'
                 : 'text-[#5b616e] dark:text-[#a8acb3] hover:text-[#0a0b0d] dark:hover:text-white'
             }`}
           >
-            <BarChart3 className="w-3.5 h-3.5 text-[#0052ff]" />
+            <BarChart3 className="w-4 h-4 stroke-[1.5] text-[#5b616e] dark:text-[#a8acb3]" />
             <span>Markets</span>
           </button>
 
           <button
             type="button"
             onClick={handleCatalogNav}
-            className={`px-4 py-1.5 rounded-full text-xs font-semibold transition-all duration-150 flex items-center gap-1.5 cursor-pointer ${
+            className={`px-4 py-1.5 rounded-full text-xs font-medium transition-colors duration-150 flex items-center gap-2 cursor-pointer ${
               activeTab === 'catalog'
                 ? 'text-[#5b616e] dark:text-[#a8acb3] hover:text-[#0a0b0d] dark:hover:text-white'
                 : 'text-[#7c828a] dark:text-[#a8acb3] hover:text-[#0a0b0d] dark:hover:text-white'
             }`}
           >
-            <Layers className="w-3.5 h-3.5" />
+            <Layers className="w-4 h-4 stroke-[1.5]" />
             <span>Stock Universe</span>
           </button>
 
@@ -111,16 +111,16 @@ export const Navbar: React.FC<NavbarProps> = ({
           <button
             type="button"
             onClick={onHistoryClick}
-            className={`px-4 py-1.5 rounded-full text-xs font-semibold transition-all duration-150 flex items-center gap-1.5 cursor-pointer ${
+            className={`px-4 py-1.5 rounded-full text-xs font-medium transition-colors duration-150 flex items-center gap-2 cursor-pointer ${
               activeTab === 'history'
                 ? 'bg-white dark:bg-white/15 text-[#0a0b0d] dark:text-white shadow-sm'
                 : 'text-[#5b616e] dark:text-[#a8acb3] hover:text-[#0a0b0d] dark:hover:text-white'
             }`}
           >
-            <Clock className="w-3.5 h-3.5 text-[#0052ff]" />
+            <Clock className="w-4 h-4 stroke-[1.5] text-[#5b616e] dark:text-[#a8acb3]" />
             <span>My Reports</span>
             {savedCount > 0 && (
-              <span className="text-[10px] font-mono px-1.5 py-0.2 rounded-full bg-[#0052ff]/10 dark:bg-[#0052ff]/20 text-[#0052ff] font-bold">
+              <span className="text-[11px] font-mono tabular-nums px-1.5 rounded-full bg-[#eef0f3] dark:bg-white/10 text-[#0a0b0d] dark:text-white font-medium">
                 {savedCount}
               </span>
             )}
@@ -128,9 +128,9 @@ export const Navbar: React.FC<NavbarProps> = ({
         </nav>
 
         {/* Right Section: Theme Toggle + Feed Status + User Auth */}
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2">
           {/* Feed Status Chip */}
-          <div className="hidden sm:flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full bg-[#f7f7f7] dark:bg-white/5 border border-[#dee1e6] dark:border-white/10 text-[#5b616e] dark:text-[#a8acb3] font-mono text-[11px] font-semibold tracking-wider">
+          <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#f7f7f7] dark:bg-white/5 border border-[#dee1e6] dark:border-white/10 text-[#5b616e] dark:text-[#a8acb3] text-xs font-medium">
             <span
               className={`w-2 h-2 rounded-full ${
                 backendHealthy === false
@@ -142,10 +142,10 @@ export const Navbar: React.FC<NavbarProps> = ({
             />
             <span>
               {backendHealthy === false
-                ? 'FEED OFFLINE'
+                ? 'Feed Offline'
                 : dhanProActive
-                ? 'DHAN PRO'
-                : 'EXCHANGE FEED'}
+                ? 'Dhan Pro'
+                : 'Exchange Feed'}
             </span>
           </div>
 
@@ -155,12 +155,12 @@ export const Navbar: React.FC<NavbarProps> = ({
               type="button"
               onClick={onToggleTheme}
               title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-              className="w-9 h-9 rounded-full border border-[#dee1e6] dark:border-white/10 bg-[#f7f7f7] dark:bg-white/5 hover:bg-[#eef0f3] dark:hover:bg-white/10 text-[#0a0b0d] dark:text-white transition-all flex items-center justify-center cursor-pointer shadow-sm hover:scale-105"
+              className="w-9 h-9 rounded-full border border-[#dee1e6] dark:border-white/10 bg-[#f7f7f7] dark:bg-white/5 hover:bg-[#eef0f3] dark:hover:bg-white/10 text-[#0a0b0d] dark:text-white transition-colors flex items-center justify-center cursor-pointer"
             >
               {theme === 'dark' ? (
-                <Sun className="w-4 h-4 text-[#f4b000]" />
+                <Sun className="w-4 h-4 stroke-[1.5] text-[#f4b000]" />
               ) : (
-                <Moon className="w-4 h-4 text-[#5b616e]" />
+                <Moon className="w-4 h-4 stroke-[1.5] text-[#5b616e]" />
               )}
             </button>
           )}

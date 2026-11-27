@@ -135,20 +135,20 @@ export const WatchlistView: React.FC<WatchlistViewProps> = ({
               <div
                 key={`${item.symbol}-${item.exchange}`}
                 onClick={() => onSelectStock(item.symbol, item.exchange || 'NSE')}
-                className="cb-card cb-card-hover p-6 rounded-[24px] cursor-pointer flex flex-col justify-between group transition-all duration-200 select-none"
+                className="cb-card cb-card-hover p-6 rounded-2xl cursor-pointer flex flex-col justify-between group transition-colors duration-150 select-none"
               >
                 <div>
                   <div className="flex items-start justify-between gap-3 mb-4">
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-11 h-11 rounded-full bg-[#f7f7f7] dark:bg-white/5 border border-[#dee1e6] dark:border-white/10 flex items-center justify-center font-mono font-medium text-sm text-[#0a0b0d] dark:text-white group-hover:bg-[#0052ff] group-hover:text-white group-hover:border-[#0052ff] transition-all duration-200 shrink-0">
+                      <div className="w-10 h-10 rounded-full bg-[#f7f7f7] dark:bg-white/5 border border-[#dee1e6] dark:border-white/10 flex items-center justify-center font-mono font-medium text-xs text-[#0a0b0d] dark:text-white shrink-0">
                         {monogram}
                       </div>
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
-                          <span className="font-mono text-base font-semibold text-[#0a0b0d] dark:text-white tracking-tight group-hover:text-[#0052ff] transition-colors">
+                          <span className="font-mono tabular-nums text-base font-semibold text-[#0a0b0d] dark:text-white tracking-tight group-hover:text-[#0052ff] transition-colors">
                             {item.symbol}
                           </span>
-                          <span className="text-[10px] font-mono font-medium px-2 py-0.5 rounded-full bg-[#eef0f3] dark:bg-white/10 text-[#5b616e] dark:text-[#a8acb3] border border-[#dee1e6] dark:border-white/10">
+                          <span className="text-[11px] font-mono font-medium px-2 py-0.5 rounded-full bg-[#eef0f3] dark:bg-white/10 text-[#5b616e] dark:text-[#a8acb3] border border-[#dee1e6] dark:border-white/10">
                             {item.exchange || 'NSE'}
                           </span>
                         </div>
@@ -162,28 +162,26 @@ export const WatchlistView: React.FC<WatchlistViewProps> = ({
                       onClick={(e) => handleRemove(item.symbol, item.exchange || 'NSE', e)}
                       disabled={removingSymbol === item.symbol}
                       title="Remove from watchlist"
-                      className="w-9 h-9 rounded-full flex items-center justify-center text-[#7c828a] hover:text-[#cf202f] hover:bg-[#cf202f]/10 transition-colors"
+                      className="w-8 h-8 rounded-full flex items-center justify-center text-[#7c828a] hover:text-[#cf202f] hover:bg-[#cf202f]/10 transition-colors cursor-pointer"
                     >
                       {removingSymbol === item.symbol ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <Loader2 className="w-4 h-4 stroke-[1.5] animate-spin" />
                       ) : (
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <Trash2 className="w-4 h-4 stroke-[1.5]" />
                       )}
                     </button>
                   </div>
 
-                  <div className="mb-4">
-                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#f7f7f7] dark:bg-white/5 border border-[#dee1e6] dark:border-white/10 text-xs text-[#5b616e] dark:text-[#a8acb3] font-normal truncate max-w-full">
-                      <Building2 className="w-3 h-3 text-[#7c828a] shrink-0" />
-                      <span className="truncate">{item.sector || 'Listed Equity'}</span>
-                    </span>
+                  <div className="mb-4 flex items-center gap-2 text-xs text-[#5b616e] dark:text-[#a8acb3]">
+                    <Building2 className="w-4 h-4 stroke-[1.5] text-[#7c828a] shrink-0" />
+                    <span className="truncate">{item.sector || 'Listed Equity'}</span>
                   </div>
                 </div>
 
                 <div className="pt-3 border-t border-[#dee1e6] dark:border-white/10 flex items-center justify-between text-xs text-[#7c828a]">
-                  <span className="text-[11px] font-mono text-[#7c828a] dark:text-[#636870]">TRACKED ASSET</span>
-                  <span className="text-xs font-medium text-[#0052ff] opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1">
-                    Analyze Dossier →
+                  <span className="text-xs font-mono text-[#7c828a]">Tracked Asset</span>
+                  <span className="text-xs font-medium text-[#0052ff] opacity-0 group-hover:opacity-100 transition-opacity">
+                    Open Dossier
                   </span>
                 </div>
               </div>

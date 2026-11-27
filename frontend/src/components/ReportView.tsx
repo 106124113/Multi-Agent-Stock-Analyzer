@@ -17,7 +17,8 @@ import {
   Flame,
   Download,
   AlertTriangle,
-  Info
+  Info,
+  Clock
 } from 'lucide-react';
 import type { ResearchReport } from '../types';
 
@@ -108,22 +109,17 @@ export const ReportView: React.FC<ReportViewProps> = ({ report, onBack }) => {
               <span>DHAN PRO FEED</span>
             </div>
           )}
-          {isLiveVerified ? (
-            <div className="px-3 py-1 rounded-full bg-[#05b169]/10 border border-[#05b169]/25 text-[#05b169] text-xs font-mono font-semibold flex items-center gap-1.5">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#05b169]" />
-              <span>SYNTHESIS VERIFIED</span>
-            </div>
-          ) : isFallback ? (
+          {isFallback ? (
             <div className="px-3 py-1 rounded-full bg-[#f4b000]/10 border border-[#f4b000]/25 text-[#f4b000] text-xs font-mono font-semibold flex items-center gap-1.5">
               <span className="w-1.5 h-1.5 rounded-full bg-[#f4b000]" />
-              <span>FALLBACK AUDIT REPORT</span>
+              <span>Fallback Audit Report</span>
             </div>
-          ) : (
+          ) : !isLiveVerified ? (
             <div className="px-3 py-1 rounded-full bg-[#f7f7f7] dark:bg-white/5 border border-[#dee1e6] dark:border-white/10 text-[#5b616e] dark:text-[#a8acb3] text-xs font-mono font-medium flex items-center gap-1.5">
               <span className="w-1.5 h-1.5 rounded-full bg-[#7c828a]" />
-              <span>LOCAL DEV STUB</span>
+              <span>Local Dev Stub</span>
             </div>
-          )}
+          ) : null}
         </div>
       </div>
 
@@ -184,25 +180,25 @@ export const ReportView: React.FC<ReportViewProps> = ({ report, onBack }) => {
           </div>
         </div>
 
-        {/* Quick Highlights Bar - 4 Coinbase Metric Cards */}
+        {/* Quick Highlights Bar */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-6 text-xs">
-          <div className="bg-[#f7f7f7] dark:bg-[#0a0b0d] p-5 rounded-[18px] border border-[#dee1e6] dark:border-white/5">
-            <span className="text-[#7c828a] font-mono block text-[11px] mb-1">RESEARCH COMMITTEE</span>
-            <span className="text-[#0a0b0d] dark:text-white font-bold text-base font-mono">13 Analyst Roles</span>
+          <div className="bg-[#f7f7f7] dark:bg-[#0a0b0d] p-5 rounded-2xl border border-[#dee1e6] dark:border-white/5">
+            <span className="text-[#7c828a] font-mono block text-xs mb-1">Research Committee</span>
+            <span className="text-[#0a0b0d] dark:text-white font-semibold text-base font-mono tabular-nums">13 Analyst Roles</span>
           </div>
-          <div className="bg-[#f7f7f7] dark:bg-[#0a0b0d] p-5 rounded-[18px] border border-[#dee1e6] dark:border-white/5">
-            <span className="text-[#7c828a] font-mono block text-[11px] mb-1">DEBATE FRAMEWORK</span>
-            <span className="text-[#0a0b0d] dark:text-white font-bold text-base font-mono">Draft + Rebuttal Review</span>
+          <div className="bg-[#f7f7f7] dark:bg-[#0a0b0d] p-5 rounded-2xl border border-[#dee1e6] dark:border-white/5">
+            <span className="text-[#7c828a] font-mono block text-xs mb-1">Debate Framework</span>
+            <span className="text-[#0a0b0d] dark:text-white font-semibold text-base font-mono">Draft + Rebuttal</span>
           </div>
-          <div className="bg-[#f7f7f7] dark:bg-[#0a0b0d] p-5 rounded-[18px] border border-[#dee1e6] dark:border-white/5">
-            <span className="text-[#7c828a] font-mono block text-[11px] mb-1">EVIDENCE CITATION</span>
-            <span className="text-[#05b169] font-bold text-base font-mono">
+          <div className="bg-[#f7f7f7] dark:bg-[#0a0b0d] p-5 rounded-2xl border border-[#dee1e6] dark:border-white/5">
+            <span className="text-[#7c828a] font-mono block text-xs mb-1">Evidence Citation</span>
+            <span className="text-[#05b169] font-semibold text-base font-mono">
               {report.data_source_tier === "DHAN_PRO_VERIFIED" ? "Dhan Pro + BSE Filings" : "BSE Filings + Multi-Year Fin"}
             </span>
           </div>
-          <div className="bg-[#f7f7f7] dark:bg-[#0a0b0d] p-5 rounded-[18px] border border-[#dee1e6] dark:border-white/5">
-            <span className="text-[#7c828a] font-mono block text-[11px] mb-1">CAPITAL CONVICTION</span>
-            <span className={`font-bold text-base font-mono ${isOverweight ? 'text-[#05b169]' : isUnderweight ? 'text-[#cf202f]' : 'text-[#f4b000]'}`}>
+          <div className="bg-[#f7f7f7] dark:bg-[#0a0b0d] p-5 rounded-2xl border border-[#dee1e6] dark:border-white/5">
+            <span className="text-[#7c828a] font-mono block text-xs mb-1">Capital Conviction</span>
+            <span className={`font-semibold text-base font-mono ${isOverweight ? 'text-[#05b169]' : isUnderweight ? 'text-[#cf202f]' : 'text-[#f4b000]'}`}>
               {report.conviction || 'NEUTRAL'}
             </span>
           </div>
@@ -240,11 +236,11 @@ export const ReportView: React.FC<ReportViewProps> = ({ report, onBack }) => {
           </div>
           <div className="w-full h-3 bg-[#dee1e6] dark:bg-white/10 rounded-full overflow-hidden flex p-0.5">
             <div
-              className="bg-[#05b169] h-full rounded-l-full transition-all duration-300"
+              className="bg-[#05b169] h-full rounded-l-full transition-[width] duration-300"
               style={{ width: `${bullPct}%` }}
             />
             <div
-              className="bg-[#cf202f] h-full rounded-r-full transition-all duration-300"
+              className="bg-[#cf202f] h-full rounded-r-full transition-[width] duration-300"
               style={{ width: `${bearPct}%` }}
             />
           </div>
@@ -334,31 +330,27 @@ export const ReportView: React.FC<ReportViewProps> = ({ report, onBack }) => {
               <div>
                 <div className="flex flex-wrap items-center gap-2.5">
                   <h3 className="text-xl font-normal text-[#0a0b0d] dark:text-white font-display">Tactical Trade Desk</h3>
-                  <span className="text-[11px] font-mono font-medium px-2.5 py-0.5 rounded-full bg-[#f4b000]/10 text-[#f4b000] border border-[#f4b000]/30 flex items-center gap-1.5">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#f4b000] animate-pulse" />
-                    Coming Soon... (In Progress - Not Yet Implemented)
-                  </span>
                 </div>
-                <p className="text-xs text-[#5b616e] dark:text-[#a8acb3] mt-1">Disciplined institutional entry bands, invalidation thresholds, and volatility buffers.</p>
+                <p className="text-xs text-[#5b616e] dark:text-[#a8acb3] mt-1">Institutional entry bands, invalidation thresholds, and volatility buffers</p>
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[11px] font-mono font-semibold px-3 py-1 rounded-full bg-[#f4b000]/10 text-[#f4b000] border border-[#f4b000]/25 flex items-center gap-1.5">
-                <AlertTriangle className="w-3.5 h-3.5" />
-                <span>Simulated Model • Not Backtested</span>
-              </span>
               {report.execution_plan?.strategy_type && (
                 <span className="text-xs font-mono font-medium px-3 py-1 rounded-full bg-[#f7f7f7] dark:bg-white/5 text-[#5b616e] dark:text-[#a8acb3] border border-[#dee1e6] dark:border-white/10">
                   {report.execution_plan.strategy_type}
                 </span>
               )}
               {report.execution_plan?.time_horizon && (
-                <span className="text-xs font-mono font-medium px-3 py-1 rounded-full bg-[#f7f7f7] dark:bg-white/5 text-[#5b616e] dark:text-[#a8acb3] border border-[#dee1e6] dark:border-white/10">
-                  ⏱️ {report.execution_plan.time_horizon}
+                <span className="text-xs font-mono font-medium px-3 py-1 rounded-full bg-[#f7f7f7] dark:bg-white/5 text-[#5b616e] dark:text-[#a8acb3] border border-[#dee1e6] dark:border-white/10 inline-flex items-center gap-1.5">
+                  <Clock className="w-4 h-4 stroke-[1.5]" />
+                  <span>{report.execution_plan.time_horizon}</span>
                 </span>
               )}
             </div>
           </div>
+
+          <div className="relative">
+            <div className="blur-[3px] opacity-55 pointer-events-none select-none">
 
           {/* Basis of Calculation & Analytical Foundation */}
           <div className="mb-6 p-6 rounded-[22px] bg-[#f7f7f7] dark:bg-[#0a0b0d] border border-[#dee1e6] dark:border-white/5 font-sans">
@@ -412,37 +404,37 @@ export const ReportView: React.FC<ReportViewProps> = ({ report, onBack }) => {
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5 mb-6 items-stretch">
-            <div className="bg-[#f7f7f7] dark:bg-[#0a0b0d] p-5 rounded-[20px] border border-[#dee1e6] dark:border-white/5 flex flex-col justify-between">
-              <span className="text-xs text-[#7c828a] font-mono font-bold block mb-1 uppercase">PULLBACK ENTRY (LOW)</span>
-              <span className="text-lg font-mono font-bold text-[#0a0b0d] dark:text-white">
+            <div className="bg-[#f7f7f7] dark:bg-[#0a0b0d] p-5 rounded-2xl border border-[#dee1e6] dark:border-white/5 flex flex-col justify-between">
+              <span className="text-xs text-[#7c828a] font-mono font-medium block mb-1">Pullback Entry (Low)</span>
+              <span className="text-lg font-mono tabular-nums font-semibold text-[#0a0b0d] dark:text-white">
                 {formatRupee(report.execution_plan?.entry_range_low)}
               </span>
               <span className="text-xs text-[#7c828a] font-mono block mt-1">50-DMA Consolidation</span>
             </div>
-            <div className="bg-[#f7f7f7] dark:bg-[#0a0b0d] p-5 rounded-[20px] border border-[#dee1e6] dark:border-white/5 flex flex-col justify-between">
-              <span className="text-xs text-[#7c828a] font-mono font-bold block mb-1 uppercase">PULLBACK ENTRY (HIGH)</span>
-              <span className="text-lg font-mono font-bold text-[#0a0b0d] dark:text-white">
+            <div className="bg-[#f7f7f7] dark:bg-[#0a0b0d] p-5 rounded-2xl border border-[#dee1e6] dark:border-white/5 flex flex-col justify-between">
+              <span className="text-xs text-[#7c828a] font-mono font-medium block mb-1">Pullback Entry (High)</span>
+              <span className="text-lg font-mono tabular-nums font-semibold text-[#0a0b0d] dark:text-white">
                 {formatRupee(report.execution_plan?.entry_range_high)}
               </span>
               <span className="text-xs text-[#7c828a] font-mono block mt-1">Max Ceiling</span>
             </div>
-            <div className="bg-[#05b169]/5 dark:bg-[#05b169]/10 p-5 rounded-[20px] border border-[#05b169]/30 flex flex-col justify-between">
-              <span className="text-xs text-[#05b169] font-mono font-bold block mb-1 uppercase">TECHNICAL TARGET</span>
-              <span className="text-lg font-mono font-bold text-[#05b169]">
+            <div className="bg-[#05b169]/5 dark:bg-[#05b169]/10 p-5 rounded-2xl border border-[#05b169]/30 flex flex-col justify-between">
+              <span className="text-xs text-[#05b169] font-mono font-medium block mb-1">Technical Target</span>
+              <span className="text-lg font-mono tabular-nums font-semibold text-[#05b169]">
                 {formatRupee(report.execution_plan?.target_price || 1280)}
               </span>
               <span className="text-xs text-[#05b169]/70 font-mono block mt-1">14D-ATR &amp; Pivot</span>
             </div>
-            <div className="bg-[#cf202f]/5 dark:bg-[#cf202f]/10 p-5 rounded-[20px] border border-[#cf202f]/30 flex flex-col justify-between">
-              <span className="text-xs text-[#cf202f] font-mono font-bold block mb-1 uppercase">INVALIDATION STOP</span>
-              <span className="text-lg font-mono font-bold text-[#cf202f]">
+            <div className="bg-[#cf202f]/5 dark:bg-[#cf202f]/10 p-5 rounded-2xl border border-[#cf202f]/30 flex flex-col justify-between">
+              <span className="text-xs text-[#cf202f] font-mono font-medium block mb-1">Invalidation Stop</span>
+              <span className="text-lg font-mono tabular-nums font-semibold text-[#cf202f]">
                 {formatRupee(report.execution_plan?.invalidation_stop || 1135.5)}
               </span>
               <span className="text-xs text-[#cf202f]/70 font-mono block mt-1">Structural Low</span>
             </div>
-            <div className="bg-[#0052ff]/5 dark:bg-[#0052ff]/10 p-5 rounded-[20px] border border-[#0052ff]/30 flex flex-col justify-between">
-              <span className="text-xs text-[#0052ff] font-mono font-bold block mb-1 uppercase">RISK : REWARD</span>
-              <span className="text-lg font-mono font-bold text-[#0052ff]">
+            <div className="bg-[#0052ff]/5 dark:bg-[#0052ff]/10 p-5 rounded-2xl border border-[#0052ff]/30 flex flex-col justify-between">
+              <span className="text-xs text-[#0052ff] font-mono font-medium block mb-1">Risk : Reward</span>
+              <span className="text-lg font-mono tabular-nums font-semibold text-[#0052ff]">
                 {report.execution_plan?.risk_reward_ratio || '1 : 2.4'}
               </span>
               <span className="text-xs text-[#0052ff]/70 font-mono block mt-1">Deterministic Model</span>
@@ -466,6 +458,23 @@ export const ReportView: React.FC<ReportViewProps> = ({ report, onBack }) => {
               </div>
             </div>
           )}
+            </div>
+
+            {/* Coming Soon Overlay */}
+            <div className="absolute inset-0 flex items-center justify-center p-4">
+              <div className="bg-white/95 dark:bg-[#16181c]/95 border border-[#dee1e6] dark:border-white/15 rounded-2xl px-6 py-4 shadow-lg text-center max-w-md">
+                <span className="text-xs font-mono font-medium px-2.5 py-0.5 rounded-full bg-[#f4b000]/10 text-[#f4b000] border border-[#f4b000]/30 inline-block mb-2">
+                  Coming Soon
+                </span>
+                <h4 className="text-base font-medium text-[#0a0b0d] dark:text-white font-display">
+                  Trade Desk Not Yet Implemented
+                </h4>
+                <p className="text-xs text-[#5b616e] dark:text-[#a8acb3] mt-1">
+                  Execution levels, ATR targets, and backtested tranche sizing will be enabled in an upcoming release.
+                </p>
+              </div>
+            </div>
+          </div>
         </div>
       )}
 
@@ -791,14 +800,14 @@ export const ReportView: React.FC<ReportViewProps> = ({ report, onBack }) => {
 
       {/* INSTITUTIONAL COMPLIANCE & RISK DISCLAIMER */}
       <div className="pt-8 pb-3 border-t border-[#dee1e6] dark:border-white/10 text-center space-y-3">
-        <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-[#f4b000]/10 border border-[#f4b000]/25 text-[#f4b000] text-xs font-mono font-semibold">
-          <AlertTriangle className="w-3.5 h-3.5" />
-          <span>DISCLAIMER: NOT BACKTESTED • TRADE AT YOUR OWN RISK</span>
+        <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-[#f4b000]/10 border border-[#f4b000]/25 text-[#f4b000] text-xs font-mono font-medium">
+          <AlertTriangle className="w-4 h-4 stroke-[1.5]" />
+          <span>Disclaimer: Not backtested · Trade at your own risk</span>
         </div>
-        <p className="text-xs font-mono text-[#7c828a] max-w-4xl mx-auto leading-relaxed">
-          EQUIAGENTIC CAPITAL RESEARCH &amp; TACTICAL EXECUTION MATRICES ARE INTENDED SOLELY FOR EDUCATIONAL AND INSTITUTIONAL DILIGENCE.
-          STRATEGY LEVELS, ENTRY BANDS, TARGETS, AND STOPS ARE ALGORITHMIC SIMULATIONS DERIVED FROM TECHNICAL INDICATORS AND HAVE NOT BEEN HISTORICALLY BACKTESTED AGAINST LIVE ORDER BOOKS.
-          EQUITY AND DERIVATIVE MARKETS INVOLVE SIGNIFICANT RISK OF CAPITAL LOSS. CONSULT A SEBI-REGISTERED FINANCIAL ADVISOR BEFORE EXECUTING TRADES.
+        <p className="text-xs text-[#7c828a] max-w-4xl mx-auto leading-relaxed">
+          EquiAgentic Capital Research and Tactical Execution Matrices are intended solely for educational and institutional diligence.
+          Strategy levels, entry bands, targets, and stops are algorithmic simulations derived from technical indicators and have not been historically backtested against live order books.
+          Equity and derivative markets involve significant risk of capital loss. Consult a SEBI-registered financial advisor before executing trades.
         </p>
       </div>
     </div>

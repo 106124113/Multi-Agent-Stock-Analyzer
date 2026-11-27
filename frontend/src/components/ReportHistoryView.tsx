@@ -202,18 +202,23 @@ export const ReportHistoryView: React.FC<ReportHistoryViewProps> = ({
         </div>
       </div>
 
-      {/* Filter Chips - Coinbase Pill Hierarchy */}
+      {/* Filter Chips */}
       <div className="flex items-center gap-2 mb-6 overflow-x-auto pb-1">
-        {['ALL', 'BUY', 'NEUTRAL', 'SELL'].map((verdict) => (
+        {[
+          { key: 'ALL', label: 'All' },
+          { key: 'BUY', label: 'Overweight' },
+          { key: 'NEUTRAL', label: 'Neutral' },
+          { key: 'SELL', label: 'Underweight' }
+        ].map((verdict) => (
           <button
-            key={verdict}
-            onClick={() => setFilterVerdict(verdict)}
-            className={`px-4 py-1.5 rounded-full text-xs font-mono uppercase tracking-wider transition-all cursor-pointer ${filterVerdict === verdict
-                ? 'bg-[#0052ff] text-white font-semibold shadow-sm'
+            key={verdict.key}
+            onClick={() => setFilterVerdict(verdict.key)}
+            className={`px-4 py-1.5 rounded-full text-xs font-medium transition-colors cursor-pointer ${filterVerdict === verdict.key
+                ? 'bg-[#0052ff] text-white font-semibold'
                 : 'bg-[#f7f7f7] dark:bg-white/5 text-[#5b616e] dark:text-[#a8acb3] hover:text-[#0a0b0d] dark:hover:text-white border border-[#dee1e6] dark:border-white/10'
               }`}
           >
-            {verdict}
+            {verdict.label}
           </button>
         ))}
       </div>

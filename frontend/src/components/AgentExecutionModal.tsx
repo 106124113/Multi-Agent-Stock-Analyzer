@@ -67,13 +67,13 @@ export const AgentExecutionModal: React.FC<AgentExecutionModalProps> = ({
                   {exchange}
                 </span>
                 {dataSourceTier === 'DHAN_PRO_VERIFIED' ? (
-                  <span className="text-[10px] font-mono font-bold px-2.5 py-0.5 rounded-full bg-[#0052ff]/10 text-[#0052ff] border border-[#0052ff]/20 flex items-center gap-1">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#0052ff] animate-pulse" />
-                    DHAN PRO FEED
+                  <span className="text-xs font-mono font-medium px-2.5 py-0.5 rounded-full bg-[#0052ff]/10 text-[#0052ff] border border-[#0052ff]/20 flex items-center gap-1.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#0052ff]" />
+                    Dhan Pro Feed
                   </span>
                 ) : (
-                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-[#eef0f3] dark:bg-white/5 text-[#7c828a] border border-[#dee1e6] dark:border-white/5">
-                    STANDARD FEED
+                  <span className="text-xs font-mono px-2.5 py-0.5 rounded-full bg-[#eef0f3] dark:bg-white/5 text-[#7c828a] border border-[#dee1e6] dark:border-white/5">
+                    Standard Feed
                   </span>
                 )}
               </div>
@@ -102,10 +102,10 @@ export const AgentExecutionModal: React.FC<AgentExecutionModalProps> = ({
           </div>
         </div>
 
-        {/* Progress Bar - Coinbase Blue */}
-        <div className="w-full bg-[#eef0f3] dark:bg-white/5 h-1.5">
+        {/* Progress Bar */}
+        <div className="w-full bg-[#eef0f3] dark:bg-white/5 h-1">
           <div
-            className="bg-[#0052ff] h-1.5 transition-all duration-300"
+            className="bg-[#0052ff] h-1 transition-[width] duration-300"
             style={{ width: `${progressPct}%` }}
           />
         </div>

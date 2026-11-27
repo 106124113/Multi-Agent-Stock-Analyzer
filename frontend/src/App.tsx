@@ -628,8 +628,8 @@ loadWatchlistSymbols();
                 <h3 className="text-xl sm:text-2xl font-normal text-[#0a0b0d] dark:text-white font-display">
                   Listed Indian Equities
                 </h3>
-                <p className="text-xs text-[#5b616e] dark:text-[#a8acb3] mt-0.5">
-                  Search and analyze securities listed on National Stock Exchange (NSE) and Bombay Stock Exchange (BSE).
+                <p className="text-sm text-[#5b616e] dark:text-[#a8acb3] mt-1">
+                  Search and analyze securities listed on NSE and BSE
                 </p>
               </div>
               <SearchBar
@@ -643,13 +643,12 @@ loadWatchlistSymbols();
             <div className="space-y-4">
               <div className="flex items-center justify-between text-xs text-[#5b616e] dark:text-[#a8acb3] border-b border-[#dee1e6] dark:border-white/10 pb-3">
                 <div className="flex items-center gap-2">
-                  <Database className="w-4 h-4 text-[#0052ff]" />
-                  <span className="font-mono text-[#0a0b0d] dark:text-white font-semibold">{totalMatches}</span>
-                  <span>securities indexed across</span>
-                  <span className="font-mono font-medium text-[#0052ff]">NSE / BSE</span>
+                  <Database className="w-4 h-4 stroke-[1.5] text-[#7c828a]" />
+                  <span className="font-mono tabular-nums text-[#0a0b0d] dark:text-white font-semibold">{totalMatches}</span>
+                  <span>securities indexed across NSE &amp; BSE</span>
                 </div>
                 {totalPages > 1 && (
-                  <span className="font-mono text-[11px] text-[#7c828a]">
+                  <span className="font-mono tabular-nums text-xs text-[#7c828a]">
                     Page {currentPage} of {totalPages}
                   </span>
                 )}
