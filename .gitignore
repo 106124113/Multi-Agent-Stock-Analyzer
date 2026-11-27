@@ -50,6 +50,7 @@ frontend/.env
 # IDE & OS
 .vscode/
 .idea/
+.agent/
 *.swp
 *.swo
 .DS_Store
