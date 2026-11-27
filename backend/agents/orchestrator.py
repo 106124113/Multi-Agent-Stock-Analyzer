@@ -100,12 +100,15 @@ async def foundational_analysts_node(state: AgentGraphState) -> Dict[str, Any]:
         MarketAnalyst(),
         PeerValuationAnalyst(),
     ]
-    async def _staggered_run(a, delay: float):
-        if delay > 0:
-            await asyncio.sleep(delay)
-        return await a.run(company)
+    sem = asyncio.Semaphore(3)
 
-    tasks = [_staggered_run(a, idx * 0.4) for idx, a in enumerate(analysts)]
+    async def _sem_run(a):
+        async with sem:
+            res = await a.run(company)
+            await asyncio.sleep(0.5)
+            return res
+
+    tasks = [_sem_run(a) for a in analysts]
     results = await asyncio.gather(*tasks, return_exceptions=False)
     
     evidence_pool = {
@@ -563,41 +566,68 @@ async def stream_stock_research(company_context: Dict[str, Any]):
         PeerValuationAnalyst()
     ]
 
-    # Stage 1: Parallel Evidence & Foundational Specialists (True Concurrent Dispatch + Live Individual Ticks)
-    for agent in specialist_instances:
-        yield {"event": "agent_start", "data": {"role": agent.role, "agent_name": agent.name, "stage": 1}}
+    # Stage 1: Parallel Evidence & Foundational Specialists (Bounded Concurrency Semaphore + Live Individual Ticks)
+    stage1_semaphore = asyncio.Semaphore(3)
 
-    async def _run_foundational_agent(ag, delay: float = 0.0):
-        if delay > 0:
-            await asyncio.sleep(delay)
-        logger.info(f"[STAGE 1 DISPATCH] Running '{ag.name}' ({ag.role}) | Tier: {ag.model_tier}")
-        t_start = asyncio.get_event_loop().time()
-        res = await ag.run(state["company_context"], timeout_sec=60.0)
-        dur = round(asyncio.get_event_loop().time() - t_start, 2)
-        logger.info(f"[STAGE 1 DONE] '{ag.name}' completed in {dur}s | Status: {res.execution_status}")
-        return res
+    async def _run_foundational_agent(ag):
+        async with stage1_semaphore:
+            yield_start = {
+                "event": "agent_start",
+                "data": {"role": ag.role, "agent_name": ag.name, "stage": 1}
+            }
+            logger.info(f"[STAGE 1 DISPATCH] Running '{ag.name}' ({ag.role}) | Tier: {ag.model_tier}")
+            t_start = asyncio.get_event_loop().time()
+            res = await ag.run(state["company_context"], timeout_sec=60.0)
+            dur = round(asyncio.get_event_loop().time() - t_start, 2)
+            logger.info(f"[STAGE 1 DONE] '{ag.name}' completed in {dur}s | Status: {res.execution_status}")
+            await asyncio.sleep(0.5)
+            return res, yield_start
 
-    tasks = [asyncio.create_task(_run_foundational_agent(ag, idx * 0.4)) for idx, ag in enumerate(specialist_instances)]
+    # Wrap task to capture live start tick right when semaphore permits entry
+    queue = asyncio.Queue()
+
+    async def _worker(ag):
+        async with stage1_semaphore:
+            await queue.put({
+                "event": "agent_start",
+                "data": {"role": ag.role, "agent_name": ag.name, "stage": 1}
+            })
+            logger.info(f"[STAGE 1 DISPATCH] Running '{ag.name}' ({ag.role}) | Tier: {ag.model_tier}")
+            t_start = asyncio.get_event_loop().time()
+            res = await ag.run(state["company_context"], timeout_sec=60.0)
+            dur = round(asyncio.get_event_loop().time() - t_start, 2)
+            logger.info(f"[STAGE 1 DONE] '{ag.name}' completed in {dur}s | Status: {res.execution_status}")
+            await asyncio.sleep(0.5)
+            await queue.put({
+                "event": "agent_complete",
+                "data": {
+                    "role": res.role,
+                    "agent_name": res.agent_name,
+                    "stage": 1,
+                    "summary": res.summary,
+                    "confidence": res.confidence_score,
+                    "duration": res.execution_duration_sec
+                },
+                "result": res
+            })
+
+    worker_tasks = [asyncio.create_task(_worker(ag)) for ag in specialist_instances]
     foundational_runs = []
 
-    for finished in asyncio.as_completed(tasks):
-        agent_out = await finished
-        foundational_runs.append(agent_out)
-        state["agent_runs"].append(agent_out)
-        logger.info(f"[STAGE 1 SSE TICK] Emitting agent_complete for '{agent_out.agent_name}' ({agent_out.execution_duration_sec}s)")
-
-        # Immediately yield this individual agent's completion tick to SSE
-        yield {
-            "event": "agent_complete",
-            "data": {
-                "role": agent_out.role,
-                "agent_name": agent_out.agent_name,
-                "stage": 1,
-                "summary": agent_out.summary,
-                "confidence": agent_out.confidence_score,
-                "duration": agent_out.execution_duration_sec
+    while len(foundational_runs) < len(specialist_instances):
+        msg = await queue.get()
+        if msg["event"] == "agent_start":
+            yield msg
+        elif msg["event"] == "agent_complete":
+            agent_out = msg["result"]
+            foundational_runs.append(agent_out)
+            state["agent_runs"].append(agent_out)
+            yield {
+                "event": "agent_complete",
+                "data": msg["data"]
             }
-        }
+
+    await asyncio.gather(*worker_tasks)
 
     state["evidence_pool"] = {
         "company": state["company_context"],

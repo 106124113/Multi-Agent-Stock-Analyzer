@@ -96,6 +96,17 @@ async function handleResponse<T>(res: Response): Promise<T> {
 // AUTHENTICATION APIS
 // ============================================================================
 
+export interface RegisterResponse {
+  requires_verification: boolean;
+  email: string;
+  message: string;
+}
+
+export async function fetchAuthConfig(): Promise<{ google_client_id: string | null }> {
+  const res = await fetch(`${API_BASE}/auth/config`);
+  return handleResponse<{ google_client_id: string | null }>(res);
+}
+
 export async function loginUser(email: string, password: string): Promise<AuthResponse> {
   const res = await fetch(`${API_BASE}/auth/login`, {
     method: 'POST',
@@ -107,22 +118,40 @@ export async function loginUser(email: string, password: string): Promise<AuthRe
   return data;
 }
 
-export async function registerUser(name: string, email: string, password: string): Promise<AuthResponse> {
+export async function registerUser(name: string, email: string, password: string): Promise<RegisterResponse> {
   const res = await fetch(`${API_BASE}/auth/register`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name, email, password }),
+  });
+  return handleResponse<RegisterResponse>(res);
+}
+
+export async function verifyEmailCode(email: string, code: string): Promise<AuthResponse> {
+  const res = await fetch(`${API_BASE}/auth/verify-email`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, code }),
   });
   const data = await handleResponse<AuthResponse>(res);
   setAuthSession(data.token, data.user);
   return data;
 }
 
-export async function googleAuth(data: { email: string; name: string; picture?: string; credential?: string }): Promise<AuthResponse> {
+export async function resendVerificationCode(email: string): Promise<{ message: string }> {
+  const res = await fetch(`${API_BASE}/auth/resend-code`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email }),
+  });
+  return handleResponse<{ message: string }>(res);
+}
+
+export async function googleAuth(credential: string): Promise<AuthResponse> {
   const res = await fetch(`${API_BASE}/auth/google`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(data),
+    body: JSON.stringify({ credential }),
   });
   const authData = await handleResponse<AuthResponse>(res);
   setAuthSession(authData.token, authData.user);

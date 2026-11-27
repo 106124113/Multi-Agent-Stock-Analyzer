@@ -20,6 +20,12 @@ logging.basicConfig(
 )
 logger = logging.getLogger("equiagentic.api")
 
+from auth_utils import (
+    generate_otp_code,
+    get_google_client_id,
+    send_verification_email,
+    verify_google_id_token,
+)
 from catalog_importer import import_catalog_file
 from database import (
     create_access_token,
@@ -36,12 +42,15 @@ from database import (
     init_db,
     is_official_catalog_imported,
     save_user_report,
+    set_user_verification_code,
     add_to_watchlist,
     remove_from_watchlist,
     get_user_watchlist,
     search_stocks,
+    update_unverified_user,
     verify_access_token,
     verify_password,
+    verify_user_email_code,
 )
 from agents.orchestrator import orchestrate_stock_research
 from report_generator import generate_demo_report
@@ -50,7 +59,9 @@ from schemas import (
     GoogleAuthRequest,
     HealthResponse,
     ImportSummary,
+    RegisterResponse,
     ResearchReport,
+    ResendCodeRequest,
     SavedReportSummary,
     SaveReportRequest,
     StockDetail,
@@ -58,6 +69,7 @@ from schemas import (
     UserLoginRequest,
     UserProfileResponse,
     UserRegisterRequest,
+    VerifyEmailRequest,
 )
 
 from contextlib import asynccontextmanager
@@ -150,35 +162,83 @@ def get_current_user_required(
 # AUTHENTICATION ENDPOINTS
 # ============================================================================
 
-@app.post("/api/auth/register", response_model=AuthTokenResponse, tags=["Auth"])
+@app.get("/api/auth/config", tags=["Auth"])
+def get_auth_config():
+    """Return public authentication configuration (Google Client ID if configured)."""
+    client_id = get_google_client_id()
+    return {"google_client_id": client_id or None}
+
+
+@app.post("/api/auth/register", response_model=RegisterResponse, tags=["Auth"])
 def register_user(req: UserRegisterRequest):
-    """Register a new user account with secure password hashing."""
+    """Register a new user account and send a 6-digit email verification code."""
     email_clean = req.email.strip().lower()
     if "@" not in email_clean or "." not in email_clean.split("@")[-1]:
         raise HTTPException(status_code=400, detail="Please enter a valid email address.")
 
     existing = get_user_by_email(email_clean)
-    if existing:
+    if existing and existing.get("is_verified"):
         raise HTTPException(status_code=400, detail="An account with this email already exists.")
 
-    new_user = create_user(
+    code = generate_otp_code()
+    if existing:
+        update_unverified_user(existing["id"], req.password, req.name.strip())
+        user_id = existing["id"]
+    else:
+        new_user = create_user(
+            email=email_clean,
+            password=req.password,
+            name=req.name.strip(),
+            auth_provider="local",
+            is_verified=False
+        )
+        user_id = new_user["id"]
+
+    set_user_verification_code(user_id, code, expires_in_sec=600)
+    send_verification_email(email_clean, req.name.strip(), code)
+
+    return RegisterResponse(
+        requires_verification=True,
         email=email_clean,
-        password=req.password,
-        name=req.name.strip(),
-        auth_provider="local"
+        message=f"Verification code sent to {email_clean}. Please check your inbox."
     )
 
-    token = create_access_token(user_id=new_user["id"], email=new_user["email"], name=new_user["name"])
+
+@app.post("/api/auth/verify-email", response_model=AuthTokenResponse, tags=["Auth"])
+def verify_email(req: VerifyEmailRequest):
+    """Verify the 6-digit email OTP code and issue an access token."""
+    email_clean = req.email.strip().lower()
+    ok, msg, user = verify_user_email_code(email_clean, req.code)
+    if not ok or not user:
+        raise HTTPException(status_code=400, detail=msg)
+
+    token = create_access_token(user_id=user["id"], email=user["email"], name=user["name"])
     return AuthTokenResponse(
         token=token,
         user=UserProfileResponse(
-            id=new_user["id"],
-            email=new_user["email"],
-            name=new_user["name"],
-            picture=new_user.get("picture"),
-            auth_provider=new_user["auth_provider"]
+            id=user["id"],
+            email=user["email"],
+            name=user["name"],
+            picture=user.get("picture"),
+            auth_provider=user.get("auth_provider", "local")
         )
     )
+
+
+@app.post("/api/auth/resend-code", tags=["Auth"])
+def resend_verification_code(req: ResendCodeRequest):
+    """Resend a fresh 6-digit verification code to an unverified account."""
+    email_clean = req.email.strip().lower()
+    user = get_user_by_email(email_clean)
+    if not user:
+        raise HTTPException(status_code=404, detail="No account found with this email.")
+    if user.get("is_verified"):
+        raise HTTPException(status_code=400, detail="This email is already verified. Please sign in.")
+
+    code = generate_otp_code()
+    set_user_verification_code(user["id"], code, expires_in_sec=600)
+    send_verification_email(email_clean, user["name"], code)
+    return {"message": f"A new verification code has been sent to {email_clean}."}
 
 
 @app.post("/api/auth/login", response_model=AuthTokenResponse, tags=["Auth"])
@@ -198,6 +258,12 @@ def login_user(req: UserLoginRequest):
     if not verify_password(user["password_hash"], req.password):
         raise HTTPException(status_code=401, detail="Invalid email or password.")
 
+    if not user.get("is_verified"):
+        raise HTTPException(
+            status_code=403,
+            detail="Email not verified. Please verify your email with the 6-digit code sent to your inbox."
+        )
+
     token = create_access_token(user_id=user["id"], email=user["email"], name=user["name"])
     return AuthTokenResponse(
         token=token,
@@ -212,17 +278,14 @@ def login_user(req: UserLoginRequest):
 
 
 @app.post("/api/auth/google", response_model=AuthTokenResponse, tags=["Auth"])
-def google_auth(req: GoogleAuthRequest):
-    """Authenticate or register user via Google direct sign-in."""
-    email_clean = req.email.strip().lower()
-    if "@" not in email_clean:
-        raise HTTPException(status_code=400, detail="Invalid Google account email.")
+async def google_auth(req: GoogleAuthRequest):
+    """Authenticate or register user via verified Google ID token."""
+    verified = await verify_google_id_token(req.credential)
 
-    # Securely retrieve or register user
     user = create_or_get_google_user(
-        email=email_clean,
-        name=req.name.strip() if req.name else email_clean.split("@")[0],
-        picture=req.picture
+        email=verified["email"],
+        name=verified["name"],
+        picture=verified.get("picture")
     )
 
     token = create_access_token(user_id=user["id"], email=user["email"], name=user["name"])
@@ -529,7 +592,8 @@ async def stream_report(
 @app.post("/api/catalog/import", response_model=ImportSummary, tags=["Catalog"])
 async def upload_catalog_file(
     exchange: str = Query(..., pattern="^(NSE|BSE|nse|bse)$", description="Exchange: NSE or BSE"),
-    file: UploadFile = File(...)
+    file: UploadFile = File(...),
+    current_user: dict = Depends(get_current_user_required)
 ):
     """Import an official exchange securities CSV or XLSX file."""
     exchange_upper = exchange.strip().upper()

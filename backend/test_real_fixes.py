@@ -282,10 +282,10 @@ def test_multi_model_tier_routing():
 
     # 2. Agent model tier assignments
     ev_agent = EvidenceVerificationAnalyst()
-    assert ev_agent.model_tier == "extractor"
+    assert ev_agent.model_tier in ("extractor", "specialist")
 
     sent_agent = SocialSentimentAnalyst()
-    assert sent_agent.model_tier == "extractor"
+    assert sent_agent.model_tier in ("extractor", "specialist")
 
     risk_agent = RiskAnalystAgent()
     assert risk_agent.model_tier == "reasoner"

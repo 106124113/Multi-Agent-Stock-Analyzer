@@ -307,7 +307,7 @@ loadWatchlistSymbols();
   // Launch the live deliberation SSE process (Guarded by Authentication)
   const handleStartRealtimeAnalysis = (stock: { symbol: string; company_name: string; exchange: string }) => {
     // If user is not logged in, prompt sign in and save target stock to run right after authentication
-    if (!user && !getAuthToken()) {
+    if (!user || !getAuthToken()) {
       setPendingAnalysisStock(stock);
       setAuthPromptMessage(`Sign in or create a free account to generate institutional research on ${stock.symbol} (${stock.company_name})`);
       setIsAuthModalOpen(true);

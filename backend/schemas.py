@@ -136,10 +136,22 @@ class UserRegisterRequest(BaseModel):
 
 
 class GoogleAuthRequest(BaseModel):
-    email: str = Field(..., description="Verified Google account email")
-    name: str = Field(..., description="Google profile name")
-    picture: Optional[str] = Field(None, description="Google profile avatar URL")
-    credential: Optional[str] = Field(None, description="Optional Google ID token credential")
+    credential: str = Field(..., description="Verified Google Sign-In ID token JWT")
+
+
+class RegisterResponse(BaseModel):
+    requires_verification: bool = True
+    email: str
+    message: str
+
+
+class VerifyEmailRequest(BaseModel):
+    email: str = Field(..., description="Registered email address")
+    code: str = Field(..., min_length=6, max_length=6, description="6-digit verification code")
+
+
+class ResendCodeRequest(BaseModel):
+    email: str = Field(..., description="Registered email address")
 
 
 class UserProfileResponse(BaseModel):

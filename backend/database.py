@@ -92,9 +92,20 @@ def init_db() -> None:
         name TEXT NOT NULL,
         picture TEXT,
         auth_provider TEXT DEFAULT 'local',
+        is_verified INTEGER DEFAULT 0,
+        verification_code_hash TEXT,
+        verification_expires_at INTEGER,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )
     """)
+    cursor.execute("PRAGMA table_info(users)")
+    existing_user_cols = {row["name"] for row in cursor.fetchall()}
+    if "is_verified" not in existing_user_cols:
+        cursor.execute("ALTER TABLE users ADD COLUMN is_verified INTEGER DEFAULT 0")
+    if "verification_code_hash" not in existing_user_cols:
+        cursor.execute("ALTER TABLE users ADD COLUMN verification_code_hash TEXT")
+    if "verification_expires_at" not in existing_user_cols:
+        cursor.execute("ALTER TABLE users ADD COLUMN verification_expires_at INTEGER")
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_users_email ON users(email)")
 
     # User Watchlist / Favourites table
@@ -818,13 +829,24 @@ def get_user_by_id(user_id: int) -> Optional[Dict[str, Any]]:
     """Fetch user by user_id."""
     conn = get_db_connection()
     cursor = conn.cursor()
-    cursor.execute("SELECT id, email, name, picture, auth_provider, created_at FROM users WHERE id = ?", (user_id,))
+    cursor.execute("SELECT id, email, name, picture, auth_provider, is_verified, created_at FROM users WHERE id = ?", (user_id,))
     row = cursor.fetchone()
     conn.close()
     return dict(row) if row else None
 
 
-def create_user(email: str, password: Optional[str], name: str, picture: Optional[str] = None, auth_provider: str = "local") -> Dict[str, Any]:
+def _hash_otp_code(code: str) -> str:
+    return hashlib.sha256(f"{AUTH_SECRET_KEY}:{code.strip()}".encode("utf-8")).hexdigest()
+
+
+def create_user(
+    email: str,
+    password: Optional[str],
+    name: str,
+    picture: Optional[str] = None,
+    auth_provider: str = "local",
+    is_verified: bool = False
+) -> Dict[str, Any]:
     """Register a new user account."""
     clean_email = email.strip().lower()
     clean_name = name.strip()
@@ -833,9 +855,9 @@ def create_user(email: str, password: Optional[str], name: str, picture: Optiona
     conn = get_db_connection()
     cursor = conn.cursor()
     cursor.execute("""
-    INSERT INTO users (email, password_hash, name, picture, auth_provider)
-    VALUES (?, ?, ?, ?, ?)
-    """, (clean_email, pwd_hash, clean_name, picture, auth_provider))
+    INSERT INTO users (email, password_hash, name, picture, auth_provider, is_verified)
+    VALUES (?, ?, ?, ?, ?, ?)
+    """, (clean_email, pwd_hash, clean_name, picture, auth_provider, 1 if is_verified else 0))
     user_id = cursor.lastrowid
     conn.commit()
     conn.close()
@@ -845,23 +867,82 @@ def create_user(email: str, password: Optional[str], name: str, picture: Optiona
         "email": clean_email,
         "name": clean_name,
         "picture": picture,
-        "auth_provider": auth_provider
+        "auth_provider": auth_provider,
+        "is_verified": bool(is_verified),
     }
 
 
+def update_unverified_user(user_id: int, password: str, name: str) -> None:
+    """Update password and name when an unverified user re-registers."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute(
+        "UPDATE users SET password_hash = ?, name = ? WHERE id = ?",
+        (hash_password(password), name.strip(), user_id)
+    )
+    conn.commit()
+    conn.close()
+
+
+def set_user_verification_code(user_id: int, code: str, expires_in_sec: int = 600) -> None:
+    """Store hashed OTP verification code and expiration timestamp."""
+    code_hash = _hash_otp_code(code)
+    expires_at = int(time.time()) + expires_in_sec
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute(
+        "UPDATE users SET verification_code_hash = ?, verification_expires_at = ? WHERE id = ?",
+        (code_hash, expires_at, user_id)
+    )
+    conn.commit()
+    conn.close()
+
+
+def verify_user_email_code(email: str, code: str) -> Tuple[bool, str, Optional[Dict[str, Any]]]:
+    """Verify 6-digit OTP code for an email and mark the account verified."""
+    user = get_user_by_email(email)
+    if not user:
+        return False, "Account not found.", None
+
+    if user.get("is_verified"):
+        return True, "Email already verified.", user
+
+    stored_hash = user.get("verification_code_hash")
+    expires_at = user.get("verification_expires_at") or 0
+    if not stored_hash or int(time.time()) > int(expires_at):
+        return False, "Verification code has expired. Please request a new code.", None
+
+    if not secrets.compare_digest(stored_hash, _hash_otp_code(code)):
+        return False, "Invalid verification code.", None
+
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute(
+        "UPDATE users SET is_verified = 1, verification_code_hash = NULL, verification_expires_at = NULL WHERE id = ?",
+        (user["id"],)
+    )
+    conn.commit()
+    conn.close()
+    user["is_verified"] = 1
+    return True, "Email verified successfully.", user
+
+
 def create_or_get_google_user(email: str, name: str, picture: Optional[str] = None) -> Dict[str, Any]:
-    """Sign in or register a user authenticating via Google."""
+    """Sign in or register a user authenticated via verified Google ID token."""
     existing = get_user_by_email(email)
     if existing:
-        # Update picture / name if newer
-        if picture and picture != existing.get("picture"):
-            conn = get_db_connection()
-            cursor = conn.cursor()
-            cursor.execute("UPDATE users SET picture = ?, name = ? WHERE id = ?", (picture, name, existing["id"]))
-            conn.commit()
-            conn.close()
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        cursor.execute(
+            "UPDATE users SET picture = COALESCE(?, picture), name = ?, is_verified = 1 WHERE id = ?",
+            (picture, name, existing["id"])
+        )
+        conn.commit()
+        conn.close()
+        if picture:
             existing["picture"] = picture
-            existing["name"] = name
+        existing["name"] = name
+        existing["is_verified"] = 1
         return existing
 
     return create_user(
@@ -869,7 +950,8 @@ def create_or_get_google_user(email: str, name: str, picture: Optional[str] = No
         password=None,
         name=name,
         picture=picture,
-        auth_provider="google"
+        auth_provider="google",
+        is_verified=True
     )
 
 
