@@ -15,7 +15,95 @@ DB_FILE = os.environ.get("DB_FILE", os.path.join(os.path.dirname(__file__), "sto
 AUTH_SECRET_KEY = os.environ.get("AUTH_SECRET_KEY", "equiagentic-in-house-secret-key-2026")
 
 
-def get_db_connection() -> sqlite3.Connection:
+def is_postgres() -> bool:
+    url = (os.environ.get("DATABASE_URL") or "").strip().lower()
+    return url.startswith("postgres://") or url.startswith("postgresql://")
+
+
+class _DualRow(dict):
+    """Dict row that also supports integer indexing (row[0]) like sqlite3.Row."""
+
+    def __getitem__(self, key):
+        if isinstance(key, int):
+            return list(self.values())[key]
+        return super().__getitem__(key)
+
+
+class _PGCursorWrapper:
+    """Thin wrapper around psycopg cursor to support SQLite-style '?' placeholders and lastrowid."""
+
+    def __init__(self, cur):
+        self._cur = cur
+        self.lastrowid = None
+
+    @property
+    def rowcount(self):
+        return self._cur.rowcount
+
+    def execute(self, sql: str, params=()):
+        s = sql.strip()
+        if s.upper().startswith("PRAGMA"):
+            return self
+        is_insert = s.upper().startswith("INSERT")
+        has_or_ignore = "INSERT OR IGNORE" in s.upper()
+        if has_or_ignore:
+            s = s.replace("INSERT OR IGNORE", "INSERT").replace("insert or ignore", "INSERT")
+            if "ON CONFLICT" not in s.upper():
+                s = s.rstrip(";") + " ON CONFLICT DO NOTHING"
+
+        s = s.replace("?", "%s")
+
+        if is_insert and not has_or_ignore and "RETURNING" not in s.upper() and (
+            "INTO users " in s.lower() or "INTO user_reports " in s.lower()
+        ):
+            s = s.rstrip(";") + " RETURNING id"
+            self._cur.execute(s, params)
+            row = self._cur.fetchone()
+            self.lastrowid = row["id"] if row else None
+        else:
+            self._cur.execute(s, params)
+        return self
+
+    def executemany(self, sql: str, seq_of_params):
+        s = sql.strip().replace("?", "%s")
+        self._cur.executemany(s, seq_of_params)
+        return self
+
+    def fetchone(self):
+        row = self._cur.fetchone()
+        return _DualRow(row) if isinstance(row, dict) else row
+
+    def fetchall(self):
+        return [_DualRow(r) if isinstance(r, dict) else r for r in self._cur.fetchall()]
+
+
+class _PGConnectionWrapper:
+    def __init__(self, conn):
+        self._conn = conn
+
+    def cursor(self):
+        return _PGCursorWrapper(self._conn.cursor())
+
+    def execute(self, sql: str, params=()):
+        cur = self.cursor()
+        cur.execute(sql, params)
+        return cur
+
+    def commit(self):
+        self._conn.commit()
+
+    def close(self):
+        self._conn.close()
+
+
+def get_db_connection():
+    if is_postgres():
+        import psycopg
+        from psycopg.rows import dict_row
+        db_url = os.environ.get("DATABASE_URL", "").strip()
+        conn = psycopg.connect(db_url, row_factory=dict_row, connect_timeout=10, prepare_threshold=None)
+        return _PGConnectionWrapper(conn)
+
     conn = sqlite3.connect(DB_FILE, timeout=30.0, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL;")
@@ -26,11 +114,14 @@ def init_db() -> None:
     """Creates schema, ensures required columns exist, and seeds initial representative stocks."""
     conn = get_db_connection()
     cursor = conn.cursor()
+    pg = is_postgres()
+    pk = "SERIAL PRIMARY KEY" if pg else "INTEGER PRIMARY KEY AUTOINCREMENT"
+    json_type = "JSONB" if pg else "TEXT"
 
     # Schema structured for scale: supports indexing on symbol, company name, exchange, isin
-    cursor.execute("""
+    cursor.execute(f"""
     CREATE TABLE IF NOT EXISTS stocks (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id {pk},
         symbol TEXT NOT NULL,
         company_name TEXT NOT NULL,
         exchange TEXT NOT NULL DEFAULT 'NSE',
@@ -53,22 +144,22 @@ def init_db() -> None:
     )
     """)
 
-    # Check and add columns safely if table already existed without new Phase 2 columns
-    cursor.execute("PRAGMA table_info(stocks)")
-    existing_cols = {row["name"] for row in cursor.fetchall()}
-    if "scrip_code" not in existing_cols:
-        cursor.execute("ALTER TABLE stocks ADD COLUMN scrip_code TEXT")
-    if "is_active" not in existing_cols:
-        cursor.execute("ALTER TABLE stocks ADD COLUMN is_active INTEGER DEFAULT 1")
-    if "data_source" not in existing_cols:
-        cursor.execute("ALTER TABLE stocks ADD COLUMN data_source TEXT DEFAULT 'Prototype Seed Catalog (Mock)'")
-    if "imported_at" not in existing_cols:
-        cursor.execute("ALTER TABLE stocks ADD COLUMN imported_at TEXT")
+    if not pg:
+        cursor.execute("PRAGMA table_info(stocks)")
+        existing_cols = {row["name"] for row in cursor.fetchall()}
+        if "scrip_code" not in existing_cols:
+            cursor.execute("ALTER TABLE stocks ADD COLUMN scrip_code TEXT")
+        if "is_active" not in existing_cols:
+            cursor.execute("ALTER TABLE stocks ADD COLUMN is_active INTEGER DEFAULT 1")
+        if "data_source" not in existing_cols:
+            cursor.execute("ALTER TABLE stocks ADD COLUMN data_source TEXT DEFAULT 'Prototype Seed Catalog (Mock)'")
+        if "imported_at" not in existing_cols:
+            cursor.execute("ALTER TABLE stocks ADD COLUMN imported_at TEXT")
 
     # Table for tracking imports
-    cursor.execute("""
+    cursor.execute(f"""
     CREATE TABLE IF NOT EXISTS import_logs (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id {pk},
         exchange TEXT NOT NULL,
         source_file TEXT NOT NULL,
         records_added INTEGER DEFAULT 0,
@@ -84,9 +175,9 @@ def init_db() -> None:
     """)
 
     # Users table for local & Google Auth
-    cursor.execute("""
+    cursor.execute(f"""
     CREATE TABLE IF NOT EXISTS users (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id {pk},
         email TEXT UNIQUE NOT NULL,
         password_hash TEXT,
         name TEXT NOT NULL,
@@ -98,20 +189,21 @@ def init_db() -> None:
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )
     """)
-    cursor.execute("PRAGMA table_info(users)")
-    existing_user_cols = {row["name"] for row in cursor.fetchall()}
-    if "is_verified" not in existing_user_cols:
-        cursor.execute("ALTER TABLE users ADD COLUMN is_verified INTEGER DEFAULT 0")
-    if "verification_code_hash" not in existing_user_cols:
-        cursor.execute("ALTER TABLE users ADD COLUMN verification_code_hash TEXT")
-    if "verification_expires_at" not in existing_user_cols:
-        cursor.execute("ALTER TABLE users ADD COLUMN verification_expires_at INTEGER")
+    if not pg:
+        cursor.execute("PRAGMA table_info(users)")
+        existing_user_cols = {row["name"] for row in cursor.fetchall()}
+        if "is_verified" not in existing_user_cols:
+            cursor.execute("ALTER TABLE users ADD COLUMN is_verified INTEGER DEFAULT 0")
+        if "verification_code_hash" not in existing_user_cols:
+            cursor.execute("ALTER TABLE users ADD COLUMN verification_code_hash TEXT")
+        if "verification_expires_at" not in existing_user_cols:
+            cursor.execute("ALTER TABLE users ADD COLUMN verification_expires_at INTEGER")
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_users_email ON users(email)")
 
     # User Watchlist / Favourites table
-    cursor.execute('''
+    cursor.execute(f"""
     CREATE TABLE IF NOT EXISTS user_watchlists (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id {pk},
         user_id INTEGER NOT NULL,
         symbol TEXT NOT NULL,
         exchange TEXT NOT NULL DEFAULT 'NSE',
@@ -121,13 +213,13 @@ def init_db() -> None:
         UNIQUE(user_id, symbol, exchange),
         FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     )
-    ''')
-    cursor.execute('CREATE INDEX IF NOT EXISTS idx_watchlist_user ON user_watchlists(user_id)')
+    """)
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_watchlist_user ON user_watchlists(user_id)")
 
     # User Reports table for persisted research history
-    cursor.execute("""
+    cursor.execute(f"""
     CREATE TABLE IF NOT EXISTS user_reports (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id {pk},
         user_id INTEGER NOT NULL,
         symbol TEXT NOT NULL,
         exchange TEXT NOT NULL DEFAULT 'NSE',
@@ -135,7 +227,7 @@ def init_db() -> None:
         verdict TEXT NOT NULL,
         conviction TEXT,
         target_price TEXT,
-        report_data TEXT NOT NULL,
+        report_data {json_type} NOT NULL,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     )
@@ -1026,7 +1118,8 @@ def get_user_report_detail(user_id: int, report_id: int) -> Optional[Dict[str, A
 
     res = dict(row)
     try:
-        res["report"] = json.loads(res["report_data"])
+        raw_rd = res["report_data"]
+        res["report"] = raw_rd if isinstance(raw_rd, dict) else json.loads(raw_rd)
     except Exception:
         res["report"] = None
     return res
