@@ -18,9 +18,22 @@ import {
   Download,
   AlertTriangle,
   Info,
-  Clock
+  Clock,
+  RefreshCw
 } from 'lucide-react';
 import type { ResearchReport } from '../types';
+
+const formatRelativeAge = (isoDate?: string | null) => {
+  if (!isoDate) return 'Recently';
+  const parsed = new Date(isoDate).getTime();
+  if (isNaN(parsed)) return 'Recently';
+  const mins = Math.max(1, Math.floor((Date.now() - parsed) / 60000));
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  return `${days}d ago`;
+};
 
 const formatRupee = (val: any) => {
   if (val === undefined || val === null || val === '') return 'Awaiting Data';
@@ -32,9 +45,10 @@ const formatRupee = (val: any) => {
 interface ReportViewProps {
   report: ResearchReport;
   onBack: () => void;
+  onRegenerate?: () => void;
 }
 
-export const ReportView: React.FC<ReportViewProps> = ({ report, onBack }) => {
+export const ReportView: React.FC<ReportViewProps> = ({ report, onBack, onRegenerate }) => {
   const isOverweight = report.conviction?.toUpperCase().includes('OVERWEIGHT');
   const isUnderweight = report.conviction?.toUpperCase().includes('UNDERWEIGHT');
   const isNSE = report.exchange === 'NSE';
@@ -92,7 +106,26 @@ export const ReportView: React.FC<ReportViewProps> = ({ report, onBack }) => {
           <span>RETURN TO STOCK PROFILE</span>
         </button>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 flex-wrap justify-end">
+          {report.is_cached && (
+            <div className="px-3 py-1.5 rounded-full bg-[#f7f7f7] dark:bg-white/5 border border-[#dee1e6] dark:border-white/10 text-[#5b616e] dark:text-[#a8acb3] text-xs font-mono font-medium flex items-center gap-1.5">
+              <Clock className="w-3.5 h-3.5 text-[#5b616e] dark:text-[#a8acb3]" />
+              <span>Cached · {formatRelativeAge(report.cached_at || report.generated_at)}</span>
+            </div>
+          )}
+
+          {onRegenerate && (
+            <button
+              type="button"
+              onClick={onRegenerate}
+              title="Run a fresh live analysis for this stock"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#f7f7f7] dark:bg-white/5 border border-[#dee1e6] dark:border-white/10 hover:border-[#0052ff] text-xs font-mono font-medium text-[#5b616e] dark:text-[#a8acb3] hover:text-[#0a0b0d] dark:hover:text-white transition cursor-pointer shadow-sm"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Regenerate</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={handleExportPDF}

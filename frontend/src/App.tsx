@@ -186,9 +186,11 @@ export function App() {
           refreshSavedCount();
 loadWatchlistSymbols();
         })
-        .catch(() => {
-          clearAuthSession();
-          setUser(null);
+        .catch((err) => {
+          if (err?.status === 401) {
+            clearAuthSession();
+            setUser(null);
+          }
         });
     }
   }, []);
@@ -257,37 +259,15 @@ loadWatchlistSymbols();
     }
   };
 
-  // Auto-archive report to user account if logged in (or guest session cache)
+  // Auto-archive report to user account if logged in
   const autoSaveReport = async (reportData: ResearchReport) => {
+    if (!getAuthToken()) return;
+
     let targetPrice: string | undefined = undefined;
     if (reportData.execution_plan && reportData.execution_plan.entry_range_high) {
       targetPrice = `₹${reportData.execution_plan.entry_range_high.toLocaleString('en-IN')}`;
     }
 
-    // Save locally for guest access
-    try {
-      const summaryItem = {
-        id: Date.now(),
-        user_id: 0,
-        symbol: reportData.symbol,
-        exchange: reportData.exchange,
-        company_name: reportData.company_name,
-        verdict: reportData.conviction || 'NEUTRAL',
-        conviction: reportData.conviction || 'NEUTRAL',
-        target_price: targetPrice,
-        created_at: new Date().toISOString()
-      };
-
-      const existingGuest = JSON.parse(localStorage.getItem('equiagentic_guest_reports') || '[]');
-      const updatedGuest = [summaryItem, ...existingGuest.filter((r: any) => r.symbol !== reportData.symbol)];
-      localStorage.setItem('equiagentic_guest_reports', JSON.stringify(updatedGuest));
-
-      const existingFull = JSON.parse(localStorage.getItem('equiagentic_guest_reports_full') || '{}');
-      existingFull[summaryItem.id] = reportData;
-      localStorage.setItem('equiagentic_guest_reports_full', JSON.stringify(existingFull));
-    } catch {}
-
-    if (!getAuthToken()) return;
     try {
       await saveReportToHistory({
         symbol: reportData.symbol,
@@ -305,9 +285,14 @@ loadWatchlistSymbols();
   };
 
   // Launch the live deliberation SSE process (Guarded by Authentication)
-  const handleStartRealtimeAnalysis = (stock: { symbol: string; company_name: string; exchange: string }) => {
+  const handleStartRealtimeAnalysis = (
+    stock: { symbol: string; company_name: string; exchange: string },
+    forceRefresh = false,
+    authenticatedOverride?: User
+  ) => {
     // If user is not logged in, prompt sign in and save target stock to run right after authentication
-    if (!user || !getAuthToken()) {
+    const activeUser = authenticatedOverride || user;
+    if (!activeUser || !getAuthToken()) {
       setPendingAnalysisStock(stock);
       setAuthPromptMessage(`Sign in or create a free account to generate institutional research on ${stock.symbol} (${stock.company_name})`);
       setIsAuthModalOpen(true);
@@ -331,7 +316,8 @@ loadWatchlistSymbols();
 
     const token = getAuthToken();
     const tokenParam = token ? `&token=${encodeURIComponent(token)}` : '';
-    const sseUrl = `/api/reports/stream/${encodeURIComponent(sym)}?exchange=${encodeURIComponent(exch)}${tokenParam}`;
+    const refreshParam = forceRefresh ? '&force_refresh=true' : '';
+    const sseUrl = `/api/reports/stream/${encodeURIComponent(sym)}?exchange=${encodeURIComponent(exch)}${tokenParam}${refreshParam}`;
     const eventSource = new EventSource(sseUrl);
 
     eventSource.addEventListener('data_feed_notice', (e: MessageEvent) => {
@@ -446,9 +432,34 @@ loadWatchlistSymbols();
         const reportData: ResearchReport = JSON.parse(e.data);
         setCurrentReport(reportData);
         setIsDeliberationComplete(true);
-        // Only mark agents completed if they didn't already have their real duration from the stream
+        const runs = reportData.agent_runs || [];
+        // Populate agent durations from cached/completed runs if available, otherwise mark completed
         setAgentProgress((prev) =>
-          prev.map((a) => (a.status === 'completed' ? a : { ...a, status: 'completed' }))
+          prev.map((item) => {
+            if (item.status === 'completed') return item;
+            const matched = runs.find((r: any) => {
+              const runName = (r.agent_name || '').toLowerCase();
+              const runRole = (r.role || '').toLowerCase();
+              const itemName = item.name.toLowerCase();
+              const itemRole = item.role.toLowerCase();
+              return (
+                runName === itemName ||
+                runRole === itemRole ||
+                runRole.includes(itemName) ||
+                itemRole.includes(runRole)
+              );
+            });
+            return {
+              ...item,
+              status: 'completed',
+              summary: matched?.summary || item.summary,
+              duration:
+                (matched as any)?.execution_duration_sec ??
+                (matched as any)?.duration_seconds ??
+                (matched as any)?.duration ??
+                item.duration,
+            };
+          })
         );
         eventSource.close();
         autoSaveReport(reportData);
@@ -464,7 +475,7 @@ loadWatchlistSymbols();
         eventSource.close();
         // Do not trigger fallback generator if quota is already exhausted
         if (!isDeliberationComplete && !isQuotaExhausted) {
-          handleFallbackGenerateReport(sym, exch);
+          handleFallbackGenerateReport(sym, exch, forceRefresh);
         }
       } else {
         // ReadyState 0 means browser is auto-reconnecting (e.g. temporary network pause), do not wipe state!
@@ -473,9 +484,9 @@ loadWatchlistSymbols();
     });
   };
 
-  const handleFallbackGenerateReport = async (symbol: string, exchange: string) => {
+  const handleFallbackGenerateReport = async (symbol: string, exchange: string, forceRefresh = false) => {
     try {
-      const report = await generateReport(symbol, exchange);
+      const report = await generateReport(symbol, exchange, forceRefresh);
       setCurrentReport(report);
 
       // If the report contains real agent runs from the backend, use their exact real metrics!
@@ -563,7 +574,7 @@ loadWatchlistSymbols();
       setPendingAnalysisStock(null);
       setAuthPromptMessage(null);
       setTimeout(() => {
-        handleStartRealtimeAnalysis(stockToRun);
+        handleStartRealtimeAnalysis(stockToRun, false, authenticatedUser);
       }, 200);
     }
   };
@@ -746,6 +757,16 @@ loadWatchlistSymbols();
               <ReportView
                 report={currentReport}
                 onBack={handleBackToProfile}
+                onRegenerate={() =>
+                  handleStartRealtimeAnalysis(
+                    {
+                      symbol: currentReport.symbol,
+                      company_name: currentReport.company_name,
+                      exchange: currentReport.exchange,
+                    },
+                    true
+                  )
+                }
               />
             ) : (
               <StateFeedback
@@ -797,6 +818,21 @@ loadWatchlistSymbols();
           dataSourceTier={streamTier || (dhanProActive ? 'DHAN_PRO_VERIFIED' : 'STANDARD_FREE_FALLBACK')}
           feedNotice={feedNotice}
           isQuotaExhausted={isQuotaExhausted}
+          isCached={Boolean(currentReport?.is_cached)}
+          cachedAt={currentReport?.cached_at || currentReport?.generated_at}
+          onRegenerate={
+            modalStock
+              ? () =>
+                  handleStartRealtimeAnalysis(
+                    {
+                      symbol: modalStock.symbol,
+                      company_name: modalStock.companyName,
+                      exchange: modalStock.exchange,
+                    },
+                    true
+                  )
+              : undefined
+          }
         />
 
         {/* Authentication Modal */}

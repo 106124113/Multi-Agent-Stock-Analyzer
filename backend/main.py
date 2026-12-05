@@ -28,10 +28,12 @@ from auth_utils import (
 )
 from catalog_importer import import_catalog_file
 from database import (
+    build_report_cache_key,
     create_access_token,
     create_or_get_google_user,
     create_user,
     delete_user_report,
+    get_cached_report,
     get_catalog_coverage_summary,
     get_stock_by_symbol,
     get_total_listings_count,
@@ -48,6 +50,7 @@ from database import (
     get_user_watchlist,
     search_stocks,
     update_unverified_user,
+    upsert_cached_report,
     verify_access_token,
     verify_password,
     verify_user_email_code,
@@ -491,6 +494,7 @@ def get_stock_detail(
 async def create_report(
     symbol: str,
     exchange: Optional[str] = Query(None, description="Optional exchange identifier (e.g., NSE or BSE)"),
+    force_refresh: bool = Query(False, description="Bypass shared cache and run fresh deliberation"),
     current_user: dict = Depends(get_current_user_required)
 ):
     """Generate a research report for an Indian stock ticker via the 13-agent deliberation loop."""
@@ -502,8 +506,16 @@ async def create_report(
             detail=f"Cannot generate report: Stock symbol '{symbol.upper()}'{exch_desc} is not in the catalog."
         )
 
+    cache_key = build_report_cache_key(stock["symbol"], stock.get("exchange"))
+    if not force_refresh:
+        cached = get_cached_report(cache_key)
+        if cached:
+            logger.info(f"[CACHE HIT] Returning cached report for {cache_key}")
+            return cached
+
     report, agent_runs = await orchestrate_stock_research(stock)
     report.agent_runs = [r.model_dump() for r in agent_runs]
+    upsert_cached_report(cache_key, stock["symbol"], stock.get("exchange"), report.model_dump())
 
     # Note: Reports are saved explicitly by the client via /api/reports/save when completed.
     # We avoid duplicate automatic backend saves here.
@@ -514,6 +526,7 @@ async def create_report(
 async def stream_report(
     symbol: str,
     exchange: Optional[str] = Query(None, description="Optional exchange identifier (e.g., NSE or BSE)"),
+    force_refresh: bool = Query(False, description="Bypass shared cache and run fresh deliberation"),
     current_user: dict = Depends(get_current_user_required)
 ):
     """Stream live 13-agent deliberation progress and ticks via Server-Sent Events (SSE). Requires active authentication."""
@@ -529,6 +542,27 @@ async def stream_report(
             detail=f"Cannot generate report: Stock symbol '{symbol.upper()}'{exch_desc} is not in the catalog."
         )
 
+    cache_key = build_report_cache_key(stock["symbol"], stock.get("exchange"))
+    cached_report = None if force_refresh else get_cached_report(cache_key)
+
+    async def cached_event_generator():
+        logger.info(f"[CACHE HIT] Streaming cached report for {cache_key}")
+        started_payload = json.dumps({"data_source_tier": cached_report.get("data_source_tier", "STANDARD_FREE_FALLBACK")})
+        yield f"event: started\ndata: {started_payload}\n\n"
+        ready_payload = json.dumps(cached_report, default=str)
+        yield f"event: report_ready\ndata: {ready_payload}\n\n"
+
+    if cached_report is not None:
+        return StreamingResponse(
+            cached_event_generator(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            },
+        )
+
     async def event_generator():
         import asyncio
 
@@ -539,6 +573,8 @@ async def stream_report(
             nonlocal is_done
             try:
                 async for update in stream_stock_research(stock):
+                    if update.get("event") == "report_ready" and isinstance(update.get("data"), dict):
+                        upsert_cached_report(cache_key, stock["symbol"], stock.get("exchange"), update["data"])
                     await queue.put(update)
             except Exception as e:
                 import traceback

@@ -243,10 +243,17 @@ export async function getStockDetail(symbol: string, exchange?: string): Promise
   return handleResponse<StockDetail>(res);
 }
 
-export async function generateReport(symbol: string, exchange?: string): Promise<ResearchReport> {
+export async function generateReport(
+  symbol: string,
+  exchange?: string,
+  forceRefresh = false
+): Promise<ResearchReport> {
   const params = new URLSearchParams();
   if (exchange && exchange.trim()) {
     params.set('exchange', exchange.trim());
+  }
+  if (forceRefresh) {
+    params.set('force_refresh', 'true');
   }
   const queryStr = params.toString() ? `?${params.toString()}` : '';
   const res = await fetch(`${API_BASE}/reports/${encodeURIComponent(symbol)}${queryStr}`, {

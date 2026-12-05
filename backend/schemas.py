@@ -118,6 +118,8 @@ class ResearchReport(BaseModel):
     bull_vs_bear: BullBearDebate
     final_assessment: ReportSection
     agent_runs: Optional[List[Dict[str, Any]]] = Field(default_factory=list, description="Audit manifest of all 13 specialized agent outputs")
+    is_cached: Optional[bool] = False
+    cached_at: Optional[str] = None
 
 
 # ============================================================================

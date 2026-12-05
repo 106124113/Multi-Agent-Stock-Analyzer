@@ -125,6 +125,8 @@ export interface ResearchReport {
   bull_vs_bear: BullBearDebate;
   final_assessment: ReportSection;
   agent_runs?: AgentOutput[];
+  is_cached?: boolean;
+  cached_at?: string | null;
 }
 
 export interface CatalogCoverage {

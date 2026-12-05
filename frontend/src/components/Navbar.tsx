@@ -35,6 +35,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onToggleTheme,
 }) => {
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
+  const [avatarFailed, setAvatarFailed] = useState(false);
   const userMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -173,10 +174,12 @@ export const Navbar: React.FC<NavbarProps> = ({
                 onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
                 className="flex items-center gap-2 px-3 py-1.5 rounded-full border border-[#dee1e6] dark:border-white/10 bg-[#f7f7f7] dark:bg-white/5 hover:bg-[#eef0f3] dark:hover:bg-white/10 transition-all cursor-pointer shadow-sm"
               >
-                {user.picture ? (
+                {user.picture && !avatarFailed ? (
                   <img
                     src={user.picture}
                     alt={user.name}
+                    referrerPolicy="no-referrer"
+                    onError={() => setAvatarFailed(true)}
                     className="w-5 h-5 rounded-full object-cover"
                   />
                 ) : (

@@ -51,6 +51,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [otpCode, setOtpCode] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
 
@@ -58,20 +59,28 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     (import.meta as any).env?.VITE_GOOGLE_CLIENT_ID || null
   );
   const googleButtonRef = useRef<HTMLDivElement>(null);
+  const onAuthSuccessRef = useRef(onAuthSuccess);
+  const onCloseRef = useRef(onClose);
+  onAuthSuccessRef.current = onAuthSuccess;
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!isOpen) return;
     fetchAuthConfig()
       .then((cfg) => {
         if (cfg?.google_client_id) {
-          setGoogleClientId(cfg.google_client_id);
+          setGoogleClientId((prev) =>
+            prev === cfg.google_client_id ? prev : cfg.google_client_id
+          );
         }
       })
       .catch(() => {});
   }, [isOpen]);
 
+  const isVerifyMode = mode === 'verify';
+
   useEffect(() => {
-    if (!isOpen || mode === 'verify' || !googleClientId || !googleButtonRef.current) return;
+    if (!isOpen || isVerifyMode || !googleClientId || !googleButtonRef.current) return;
 
     const initGoogleButton = () => {
       const gis = window.google?.accounts?.id;
@@ -86,15 +95,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             return;
           }
           setError(null);
-          setIsLoading(true);
+          setIsGoogleLoading(true);
           try {
             const res = await googleAuth(response.credential);
-            onAuthSuccess(res.user);
-            onClose();
+            onAuthSuccessRef.current(res.user);
+            onCloseRef.current();
           } catch (err: any) {
             setError(err.message || 'Google authentication failed.');
           } finally {
-            setIsLoading(false);
+            setIsGoogleLoading(false);
           }
         },
       });
@@ -116,7 +125,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       }, 250);
       return () => clearInterval(timer);
     }
-  }, [isOpen, mode, googleClientId, onAuthSuccess, onClose]);
+  }, [isOpen, isVerifyMode, googleClientId]);
 
   if (!isOpen) return null;
 
@@ -234,7 +243,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             {/* Real Google Identity Services Button */}
             <div className="flex flex-col items-center">
               {googleClientId ? (
-                <div ref={googleButtonRef} className="w-full flex justify-center min-h-[42px]" />
+                <div className="relative w-[360px] max-w-full h-[40px] rounded-full overflow-hidden">
+                  <div
+                    ref={googleButtonRef}
+                    style={{ colorScheme: 'light' }}
+                    className="w-full h-full flex items-center justify-center bg-white"
+                  />
+                  {isGoogleLoading && (
+                    <div className="absolute inset-0 rounded-full bg-[#f7f7f7] dark:bg-[#23262d] border border-[#dee1e6] dark:border-white/10 flex items-center justify-center gap-2 text-xs font-medium text-[#5b616e] dark:text-[#a8acb3]">
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    </div>
+                  )}
+                </div>
               ) : (
                 <button
                   type="button"

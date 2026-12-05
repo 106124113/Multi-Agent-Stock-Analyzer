@@ -1,6 +1,18 @@
 import React from 'react';
-import { Check, Loader2, X, ShieldAlert } from 'lucide-react';
+import { Check, Loader2, X, ShieldAlert, Clock, RefreshCw } from 'lucide-react';
 import logoImg from '../assets/logo.png';
+
+const formatCachedAge = (isoDate?: string | null) => {
+  if (!isoDate) return 'recently';
+  const parsed = new Date(isoDate).getTime();
+  if (isNaN(parsed)) return 'recently';
+  const mins = Math.max(1, Math.floor((Date.now() - parsed) / 60000));
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  return `${days}d ago`;
+};
 
 export interface AgentProgressItem {
   id: string;
@@ -25,6 +37,9 @@ interface AgentExecutionModalProps {
   dataSourceTier?: string;
   feedNotice?: string | null;
   isQuotaExhausted?: boolean;
+  isCached?: boolean;
+  cachedAt?: string | null;
+  onRegenerate?: () => void;
 }
 
 export const AgentExecutionModal: React.FC<AgentExecutionModalProps> = ({
@@ -39,7 +54,10 @@ export const AgentExecutionModal: React.FC<AgentExecutionModalProps> = ({
   error,
   dataSourceTier,
   feedNotice,
-  isQuotaExhausted
+  isQuotaExhausted,
+  isCached,
+  cachedAt,
+  onRegenerate
 }) => {
   if (!isOpen) return null;
 
@@ -243,9 +261,14 @@ export const AgentExecutionModal: React.FC<AgentExecutionModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="px-5 sm:px-6 py-4 border-t border-[#dee1e6] dark:border-white/10 bg-[#f7f7f7] dark:bg-[#0a0b0d] flex items-center justify-between gap-3 sm:gap-4">
-          <div className="text-xs sm:text-sm text-[#5b616e] dark:text-[#a8acb3] font-mono whitespace-nowrap">
-            {isComplete ? (
+        <div className="px-5 sm:px-6 py-4 border-t border-[#dee1e6] dark:border-white/10 bg-[#f7f7f7] dark:bg-[#0a0b0d] flex flex-wrap items-center justify-between gap-3 sm:gap-4">
+          <div className="text-xs sm:text-sm text-[#5b616e] dark:text-[#a8acb3] font-mono">
+            {isComplete && isCached ? (
+              <span className="text-[#05b169] font-semibold flex items-center gap-1.5">
+                <Clock className="w-4 h-4 shrink-0 text-[#05b169]" />
+                <span>Cached Report · Generated {formatCachedAge(cachedAt)}</span>
+              </span>
+            ) : isComplete ? (
               <span className="text-[#05b169] font-semibold flex items-center gap-1.5">
                 <Check className="w-4 h-4 stroke-[2.5] shrink-0 text-[#05b169]" />
                 <span>All 13 Research Perspectives Completed</span>
@@ -256,14 +279,27 @@ export const AgentExecutionModal: React.FC<AgentExecutionModalProps> = ({
           </div>
 
           {isComplete && (
-            <button
-              type="button"
-              onClick={onClose}
-              className="cb-pill-btn-primary shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 px-5 py-2.5 text-xs sm:text-sm font-semibold shadow-sm cursor-pointer"
-            >
-              <span>Open Institutional Report</span>
-              <span>&rarr;</span>
-            </button>
+            <div className="flex items-center gap-2.5 shrink-0">
+              {isCached && onRegenerate && (
+                <button
+                  type="button"
+                  onClick={onRegenerate}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-white dark:bg-white/5 border border-[#dee1e6] dark:border-white/15 hover:border-[#0052ff] text-xs sm:text-sm font-medium text-[#0a0b0d] dark:text-white transition cursor-pointer shadow-sm"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Regenerate</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={onClose}
+                className="cb-pill-btn-primary shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 px-5 py-2.5 text-xs sm:text-sm font-semibold shadow-sm cursor-pointer"
+              >
+                <span>{isCached ? 'Open Cached Report' : 'Open Institutional Report'}</span>
+                <span>&rarr;</span>
+              </button>
+            </div>
           )}
         </div>
       </div>

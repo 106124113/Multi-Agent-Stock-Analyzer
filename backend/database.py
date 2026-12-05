@@ -6,6 +6,7 @@ import hmac
 import json
 import math
 import os
+import queue
 import secrets
 import sqlite3
 import time
@@ -77,9 +78,14 @@ class _PGCursorWrapper:
         return [_DualRow(r) if isinstance(r, dict) else r for r in self._cur.fetchall()]
 
 
+_PG_POOL: "queue.LifoQueue[Any]" = queue.LifoQueue(maxsize=10)
+_CATALOG_IMPORTED_CACHE: Tuple[bool, float] = (False, 0.0)
+
+
 class _PGConnectionWrapper:
     def __init__(self, conn):
         self._conn = conn
+        self._returned = False
 
     def cursor(self):
         return _PGCursorWrapper(self._conn.cursor())
@@ -93,13 +99,44 @@ class _PGConnectionWrapper:
         self._conn.commit()
 
     def close(self):
-        self._conn.close()
+        if self._returned or self._conn is None:
+            return
+        self._returned = True
+        try:
+            if self._conn.closed or self._conn.broken:
+                try:
+                    self._conn.close()
+                except Exception:
+                    pass
+                return
+            try:
+                self._conn.rollback()
+            except Exception:
+                pass
+            _PG_POOL.put_nowait(self._conn)
+        except Exception:
+            try:
+                self._conn.close()
+            except Exception:
+                pass
 
 
 def get_db_connection():
     if is_postgres():
         import psycopg
         from psycopg.rows import dict_row
+        while True:
+            try:
+                pooled = _PG_POOL.get_nowait()
+            except queue.Empty:
+                break
+            if not pooled.closed and not pooled.broken:
+                return _PGConnectionWrapper(pooled)
+            try:
+                pooled.close()
+            except Exception:
+                pass
+
         db_url = os.environ.get("DATABASE_URL", "").strip()
         conn = psycopg.connect(db_url, row_factory=dict_row, connect_timeout=10, prepare_threshold=None)
         return _PGConnectionWrapper(conn)
@@ -198,6 +235,11 @@ def init_db() -> None:
             cursor.execute("ALTER TABLE users ADD COLUMN verification_code_hash TEXT")
         if "verification_expires_at" not in existing_user_cols:
             cursor.execute("ALTER TABLE users ADD COLUMN verification_expires_at INTEGER")
+    else:
+        try:
+            cursor.execute("ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL")
+        except Exception:
+            pass
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_users_email ON users(email)")
 
     # User Watchlist / Favourites table
@@ -235,6 +277,21 @@ def init_db() -> None:
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_user_reports_user_id ON user_reports(user_id)")
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_user_reports_symbol ON user_reports(symbol)")
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_user_reports_created_at ON user_reports(created_at DESC)")
+
+    # Shared Report Cache table (avoids re-running the 13-agent pipeline for identical recent requests)
+    cursor.execute(f"""
+    CREATE TABLE IF NOT EXISTS report_cache (
+        cache_key TEXT PRIMARY KEY,
+        symbol TEXT NOT NULL,
+        exchange TEXT NOT NULL DEFAULT 'NSE',
+        horizon TEXT NOT NULL DEFAULT 'medium',
+        scope TEXT NOT NULL DEFAULT 'full',
+        report_json {json_type} NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        expires_at TIMESTAMP NOT NULL
+    )
+    """)
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_report_cache_expires ON report_cache(expires_at)")
 
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_stocks_symbol ON stocks(symbol)")
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_stocks_company ON stocks(company_name)")
@@ -469,12 +526,19 @@ def init_db() -> None:
 
 def is_official_catalog_imported() -> bool:
     """Returns True if any records with is_prototype_data == 0 or import_logs exist."""
+    global _CATALOG_IMPORTED_CACHE
+    cached_val, cached_at = _CATALOG_IMPORTED_CACHE
+    if cached_val and (time.time() - cached_at) < 60.0:
+        return True
+
     conn = get_db_connection()
     cursor = conn.cursor()
-    cursor.execute("SELECT COUNT(*) FROM stocks WHERE is_prototype_data = 0")
-    imported_count = cursor.fetchone()[0]
+    cursor.execute("SELECT 1 FROM stocks WHERE is_prototype_data = 0 LIMIT 1")
+    row = cursor.fetchone()
     conn.close()
-    return imported_count > 0
+    result = row is not None
+    _CATALOG_IMPORTED_CACHE = (result, time.time())
+    return result
 
 
 def get_total_listings_count() -> int:
@@ -527,10 +591,10 @@ def search_stocks(
 
     where_clauses = [
         "is_active = 1",
-        "isin NOT LIKE 'INF%'",
-        "UPPER(company_name) NOT LIKE '%MUTUAL FUND%'"
+        "isin NOT LIKE ?",
+        "UPPER(company_name) NOT LIKE ?"
     ]
-    params: List[Any] = []
+    params: List[Any] = ["INF%", "%MUTUAL FUND%"]
 
     # Exchange filter
     if exchange and exchange.strip():
@@ -539,7 +603,9 @@ def search_stocks(
 
     # Search filter on symbol, company_name, isin
     if cleaned_q:
-        where_clauses.append("(symbol LIKE ? OR company_name LIKE ? OR isin LIKE ? OR sector LIKE ?)")
+        where_clauses.append(
+            "(UPPER(symbol) LIKE UPPER(?) OR UPPER(company_name) LIKE UPPER(?) OR UPPER(isin) LIKE UPPER(?) OR UPPER(sector) LIKE UPPER(?))"
+        )
         params.extend([param, param, param, param])
 
     where_sql = " AND ".join(where_clauses)
@@ -562,23 +628,24 @@ def search_stocks(
         ORDER BY 
             CASE 
                 WHEN UPPER(symbol) = UPPER(?) THEN 1
-                WHEN UPPER(symbol) LIKE UPPER(?) || '%' THEN 2
-                WHEN UPPER(company_name) LIKE UPPER(?) || '%' THEN 3
+                WHEN UPPER(symbol) LIKE UPPER(?) || ? THEN 2
+                WHEN UPPER(company_name) LIKE UPPER(?) || ? THEN 3
                 WHEN UPPER(isin) = UPPER(?) THEN 4
                 ELSE 5
             END,
-            CASE WHEN isin LIKE 'INE%' THEN 1 ELSE 2 END,
+            CASE WHEN isin LIKE ? THEN 1 ELSE 2 END,
             CASE WHEN exchange = 'NSE' THEN 1 ELSE 2 END,
             symbol ASC
         """
-        order_params = [cleaned_q, cleaned_q, cleaned_q, cleaned_q]
+        order_params = [cleaned_q, cleaned_q, "%", cleaned_q, "%", cleaned_q, "INE%"]
     else:
         order_clause = """
         ORDER BY 
-            CASE WHEN isin LIKE 'INE%' THEN 1 ELSE 2 END,
+            CASE WHEN isin LIKE ? THEN 1 ELSE 2 END,
             CASE WHEN exchange = 'NSE' THEN 1 ELSE 2 END,
             symbol ASC
         """
+        order_params = ["INE%"]
 
     query_sql = f"""
     SELECT id, symbol, company_name, exchange, sector, industry, isin, series, is_active, is_prototype_data
@@ -942,7 +1009,7 @@ def create_user(
     """Register a new user account."""
     clean_email = email.strip().lower()
     clean_name = name.strip()
-    pwd_hash = hash_password(password) if password else None
+    pwd_hash = hash_password(password) if password else ""
 
     conn = get_db_connection()
     cursor = conn.cursor()
@@ -1061,23 +1128,49 @@ def save_user_report(
     target_price: Optional[str],
     report_data: Any
 ) -> int:
-    """Save generated report JSON for user history."""
+    """Save generated report JSON for user history, avoiding duplicates of the exact same report_id."""
+    parsed_data = json.loads(report_data) if isinstance(report_data, str) else report_data
     json_str = report_data if isinstance(report_data, str) else json.dumps(report_data)
+    incoming_report_id = parsed_data.get("report_id") if isinstance(parsed_data, dict) else None
+
+    clean_symbol = symbol.strip().upper()
+    clean_exchange = exchange.strip().upper()
+    clean_company = company_name.strip()
+    clean_verdict = verdict.strip().upper()
+    clean_target = str(target_price) if target_price else None
 
     conn = get_db_connection()
     cursor = conn.cursor()
+
+    if incoming_report_id:
+        cursor.execute("""
+        SELECT id, report_data FROM user_reports
+        WHERE user_id = ? AND symbol = ? AND exchange = ?
+        ORDER BY created_at DESC, id DESC
+        LIMIT 20
+        """, (user_id, clean_symbol, clean_exchange))
+        for row in cursor.fetchall():
+            try:
+                existing_json = row["report_data"]
+                existing_parsed = json.loads(existing_json) if isinstance(existing_json, str) else existing_json
+                if isinstance(existing_parsed, dict) and existing_parsed.get("report_id") == incoming_report_id:
+                    conn.close()
+                    return row["id"]
+            except Exception:
+                continue
+
     cursor.execute("""
     INSERT INTO user_reports (
         user_id, symbol, exchange, company_name, verdict, conviction, target_price, report_data
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     """, (
         user_id,
-        symbol.strip().upper(),
-        exchange.strip().upper(),
-        company_name.strip(),
-        verdict.strip().upper(),
+        clean_symbol,
+        clean_exchange,
+        clean_company,
+        clean_verdict,
         conviction,
-        str(target_price) if target_price else None,
+        clean_target,
         json_str
     ))
     report_id = cursor.lastrowid
@@ -1087,14 +1180,14 @@ def save_user_report(
 
 
 def get_user_reports_list(user_id: int, limit: int = 50) -> List[Dict[str, Any]]:
-    """Retrieve summary cards of all reports generated by user."""
+    """Retrieve summary cards of reports generated by user."""
     conn = get_db_connection()
     cursor = conn.cursor()
     cursor.execute("""
     SELECT id, user_id, symbol, exchange, company_name, verdict, conviction, target_price, created_at
     FROM user_reports
     WHERE user_id = ?
-    ORDER BY created_at DESC
+    ORDER BY created_at DESC, id DESC
     LIMIT ?
     """, (user_id, limit))
     rows = cursor.fetchall()
@@ -1172,3 +1265,142 @@ def get_user_watchlist(user_id: int) -> List[Dict[str, Any]]:
     rows = cursor.fetchall()
     conn.close()
     return [dict(r) for r in rows]
+
+
+# ============================================================================
+# SHARED REPORT CACHE HELPERS
+# ============================================================================
+
+def build_report_cache_key(
+    symbol: str,
+    exchange: Optional[str] = None,
+    horizon: str = "medium",
+    scope: str = "full",
+) -> str:
+    sym = (symbol or "").upper().strip()
+    exch = (exchange or "NSE").upper().strip()
+    return f"{sym}:{exch}:{horizon.lower().strip()}:{scope.lower().strip()}"
+
+
+def compute_report_cache_expiry():
+    """Market-hours-aware expiry (UTC naive datetime for SQLite + PostgreSQL compatibility).
+
+    - During NSE/BSE market hours (Mon-Fri, 09:15-15:30 IST): expires in 2 hours.
+    - Outside market hours / weekends: expires at the next weekday 09:15 IST open.
+    """
+    from datetime import datetime, timedelta, timezone
+    from zoneinfo import ZoneInfo
+
+    ist = ZoneInfo("Asia/Kolkata")
+    now_ist = datetime.now(ist)
+    market_open = now_ist.replace(hour=9, minute=15, second=0, microsecond=0)
+    market_close = now_ist.replace(hour=15, minute=30, second=0, microsecond=0)
+
+    is_weekday = now_ist.weekday() < 5
+    if is_weekday and market_open <= now_ist <= market_close:
+        exp_ist = now_ist + timedelta(hours=2)
+    else:
+        # Next trading day at 09:15 IST
+        if is_weekday and now_ist < market_open:
+            next_open = market_open
+        else:
+            days_ahead = 1
+            while (now_ist + timedelta(days=days_ahead)).weekday() >= 5:
+                days_ahead += 1
+            next_open = (now_ist + timedelta(days=days_ahead)).replace(
+                hour=9, minute=15, second=0, microsecond=0
+            )
+        exp_ist = next_open
+
+    return exp_ist.astimezone(timezone.utc).replace(tzinfo=None)
+
+
+def get_cached_report(cache_key: str) -> Optional[Dict[str, Any]]:
+    """Return a non-expired cached ResearchReport dict, or None."""
+    from datetime import datetime, timezone
+
+    now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            "SELECT report_json, created_at FROM report_cache WHERE cache_key = ? AND expires_at > ?",
+            (cache_key, now_utc),
+        )
+        row = cursor.fetchone()
+        if not row:
+            return None
+
+        raw = row["report_json"]
+        data = json.loads(raw) if isinstance(raw, str) else dict(raw)
+        created_at = row["created_at"]
+        if hasattr(created_at, "isoformat"):
+            created_str = created_at.replace(tzinfo=timezone.utc).isoformat() if created_at.tzinfo is None else created_at.isoformat()
+        else:
+            created_str = str(created_at) if created_at else data.get("generated_at")
+
+        data["is_cached"] = True
+        data["cached_at"] = created_str
+        return data
+    except Exception:
+        return None
+    finally:
+        conn.close()
+
+
+def upsert_cached_report(
+    cache_key: str,
+    symbol: str,
+    exchange: Optional[str],
+    report_data: Dict[str, Any],
+    horizon: str = "medium",
+    scope: str = "full",
+) -> None:
+    """Persist a successfully generated report into the shared cache only if all agents passed."""
+    if (
+        not report_data
+        or report_data.get("status") != "generated"
+        or report_data.get("is_prototype_demo")
+    ):
+        return
+
+    agent_runs = report_data.get("agent_runs") or []
+    if len(agent_runs) < 13:
+        return
+    if any((r.get("status") or "").lower() in ("failed", "error") for r in agent_runs):
+        return
+
+    from datetime import datetime, timezone
+
+    now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+    expires_utc = compute_report_cache_expiry()
+    payload_str = json.dumps(report_data, default=str)
+
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            """
+            INSERT INTO report_cache (cache_key, symbol, exchange, horizon, scope, report_json, created_at, expires_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT (cache_key) DO UPDATE SET
+                report_json = EXCLUDED.report_json,
+                created_at = EXCLUDED.created_at,
+                expires_at = EXCLUDED.expires_at
+            """,
+            (
+                cache_key,
+                (symbol or "").upper().strip(),
+                (exchange or "NSE").upper().strip(),
+                horizon,
+                scope,
+                payload_str,
+                now_utc,
+                expires_utc,
+            ),
+        )
+        conn.commit()
+    except Exception:
+        pass
+    finally:
+        conn.close()

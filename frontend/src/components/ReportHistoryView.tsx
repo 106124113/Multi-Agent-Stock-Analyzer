@@ -35,11 +35,10 @@ export const ReportHistoryView: React.FC<ReportHistoryViewProps> = ({
     if (isAuthenticated) {
       loadHistory();
     } else {
+      setReports([]);
       try {
-        const local = localStorage.getItem('equiagentic_guest_reports');
-        if (local) {
-          setReports(JSON.parse(local));
-        }
+        localStorage.removeItem('equiagentic_guest_reports');
+        localStorage.removeItem('equiagentic_guest_reports_full');
       } catch { }
     }
   }, [isAuthenticated]);
@@ -57,22 +56,13 @@ export const ReportHistoryView: React.FC<ReportHistoryViewProps> = ({
   };
 
   const handleOpen = async (reportId: number) => {
+    if (!isAuthenticated) return;
     setLoadingReportId(reportId);
     try {
-      if (isAuthenticated) {
-        const detail = await fetchSavedReportDetail(reportId);
-        const reportToOpen = (detail as any)?.report || (detail as any)?.report_data;
-        if (reportToOpen) {
-          onOpenReport(reportToOpen);
-        }
-      } else {
-        const local = localStorage.getItem('equiagentic_guest_reports_full');
-        if (local) {
-          const parsed = JSON.parse(local);
-          if (parsed[reportId]) {
-            onOpenReport(parsed[reportId]);
-          }
-        }
+      const detail = await fetchSavedReportDetail(reportId);
+      const reportToOpen = (detail as any)?.report || (detail as any)?.report_data;
+      if (reportToOpen) {
+        onOpenReport(reportToOpen);
       }
     } catch (err) {
       console.error('Failed to load report detail:', err);
@@ -83,26 +73,37 @@ export const ReportHistoryView: React.FC<ReportHistoryViewProps> = ({
 
   const handleDelete = async (reportId: number, e: React.MouseEvent) => {
     e.stopPropagation();
+    if (!isAuthenticated) return;
     if (!window.confirm('Are you sure you want to delete this saved research report?')) {
       return;
     }
     setDeletingReportId(reportId);
     try {
-      if (isAuthenticated) {
-        await deleteSavedReport(reportId);
-      } else {
-        const local = localStorage.getItem('equiagentic_guest_reports');
-        if (local) {
-          const list = JSON.parse(local).filter((r: any) => r.id !== reportId);
-          localStorage.setItem('equiagentic_guest_reports', JSON.stringify(list));
-        }
-      }
+      await deleteSavedReport(reportId);
       setReports((prev) => prev.filter((r) => r.id !== reportId));
     } catch (err) {
       console.error('Failed to delete report:', err);
     } finally {
       setDeletingReportId(null);
     }
+  };
+
+  const formatReportTimestamp = (raw: string) => {
+    if (!raw) return '';
+    const trimmed = String(raw).trim();
+    // Treat naive SQL timestamps (e.g. "2026-12-05 08:06:00") as UTC
+    const hasTz = /([zZ]|[+-]\d{2}:?\d{2})$/.test(trimmed);
+    const normalized = hasTz ? trimmed : trimmed.replace(' ', 'T') + 'Z';
+    const d = new Date(normalized);
+    if (isNaN(d.getTime())) return trimmed;
+    return d.toLocaleString('en-IN', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    });
   };
 
   const getCleanConviction = (report: SavedReportSummary): string => {
@@ -318,8 +319,8 @@ export const ReportHistoryView: React.FC<ReportHistoryViewProps> = ({
                 {/* Card Footer: Timestamp & Action */}
                 <div className="pt-3 border-t border-[#dee1e6] dark:border-white/10 flex items-center justify-between text-xs text-[#7c828a]">
                   <span className="inline-flex items-center gap-1.5 text-[11px] font-mono text-[#7c828a] dark:text-[#636870]">
-                    <Clock className="w-3 h-3" />
-                    <span>{new Date(report.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
+                    <Clock className="w-3 h-3 shrink-0" />
+                    <span>{formatReportTimestamp(report.created_at)}</span>
                   </span>
                   <span className="text-xs font-medium text-[#0052ff] opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1">
                     {loadingReportId === report.id ? (
