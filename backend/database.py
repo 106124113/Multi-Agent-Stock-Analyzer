@@ -1336,8 +1336,13 @@ def get_cached_report(cache_key: str) -> Optional[Dict[str, Any]]:
         created_at = row["created_at"]
         if hasattr(created_at, "isoformat"):
             created_str = created_at.replace(tzinfo=timezone.utc).isoformat() if created_at.tzinfo is None else created_at.isoformat()
+        elif created_at:
+            raw_ts = str(created_at).strip()
+            if not raw_ts.endswith("Z") and "+" not in raw_ts:
+                raw_ts = raw_ts.replace(" ", "T") + "Z"
+            created_str = raw_ts
         else:
-            created_str = str(created_at) if created_at else data.get("generated_at")
+            created_str = data.get("generated_at")
 
         data["is_cached"] = True
         data["cached_at"] = created_str

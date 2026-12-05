@@ -25,7 +25,10 @@ import type { ResearchReport } from '../types';
 
 const formatRelativeAge = (isoDate?: string | null) => {
   if (!isoDate) return 'Recently';
-  const parsed = new Date(isoDate).getTime();
+  const trimmed = String(isoDate).trim();
+  const hasTz = /([zZ]|[+-]\d{2}:?\d{2})$/.test(trimmed);
+  const normalized = hasTz ? trimmed : trimmed.replace(' ', 'T') + 'Z';
+  const parsed = new Date(normalized).getTime();
   if (isNaN(parsed)) return 'Recently';
   const mins = Math.max(1, Math.floor((Date.now() - parsed) / 60000));
   if (mins < 60) return `${mins}m ago`;

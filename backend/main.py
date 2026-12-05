@@ -675,10 +675,18 @@ if os.path.exists(frontend_dist_dir):
         
         file_candidate = os.path.join(frontend_dist_dir, full_path)
         if os.path.isfile(file_candidate):
+            if os.path.basename(file_candidate) == "index.html":
+                return FileResponse(
+                    file_candidate,
+                    headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
+                )
             return FileResponse(file_candidate)
         
         # SPA catch-all fallback to index.html
-        return FileResponse(os.path.join(frontend_dist_dir, "index.html"))
+        return FileResponse(
+            os.path.join(frontend_dist_dir, "index.html"),
+            headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
+        )
 
 
 if __name__ == "__main__":

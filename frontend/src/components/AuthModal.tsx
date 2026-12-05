@@ -107,11 +107,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           }
         },
       });
+      const containerWidth = googleButtonRef.current.parentElement?.clientWidth || 320;
+      const btnWidth = Math.max(220, Math.min(360, containerWidth));
       gis.renderButton(googleButtonRef.current, {
         theme: 'outline',
         size: 'large',
         shape: 'pill',
-        width: 360,
+        width: btnWidth,
         text: 'continue_with',
       });
       return true;
@@ -243,11 +245,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             {/* Real Google Identity Services Button */}
             <div className="flex flex-col items-center">
               {googleClientId ? (
-                <div className="relative w-[360px] max-w-full h-[40px] rounded-full overflow-hidden">
+                <div className="relative w-full max-w-[360px] min-h-[44px] rounded-full overflow-hidden flex items-center justify-center">
                   <div
                     ref={googleButtonRef}
                     style={{ colorScheme: 'light' }}
-                    className="w-full h-full flex items-center justify-center bg-white"
+                    className="w-full min-h-[44px] flex items-center justify-center bg-white"
                   />
                   {isGoogleLoading && (
                     <div className="absolute inset-0 rounded-full bg-[#f7f7f7] dark:bg-[#23262d] border border-[#dee1e6] dark:border-white/10 flex items-center justify-center gap-2 text-xs font-medium text-[#5b616e] dark:text-[#a8acb3]">
