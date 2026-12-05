@@ -204,18 +204,41 @@
 /* Institutional Equity Research Print & PDF Export Styles */
 @media print {
   @page {
-    margin: 1.2cm 1.5cm;
+    margin: 12mm 14mm;
     size: A4 portrait;
   }
 
-  body {
+  :root,
+  .dark {
+    color-scheme: light !important;
+    --bg-canvas: #ffffff !important;
+    --bg-surface-soft: #ffffff !important;
+    --bg-surface-card: #ffffff !important;
+    --bg-surface-strong: #f3f4f6 !important;
+    --border-hairline: #dee1e6 !important;
+    --text-ink: #0a0b0d !important;
+    --text-body: #374151 !important;
+  }
+
+  html,
+  body,
+  #root,
+  main,
+  .min-h-screen {
     background-color: #ffffff !important;
     background-image: none !important;
     color: #0a0b0d !important;
-    font-size: 11pt !important;
-    line-height: 1.5 !important;
+    font-size: 9.5pt !important;
+    line-height: 1.42 !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
+  }
+
+  .dark .report-print-root,
+  .dark .report-print-root div:not([class*="bg-[#05b169]"]):not([class*="bg-[#cf202f]"]):not([class*="bg-[#0052ff]"]),
+  .dark .report-print-root li {
+    background-color: #ffffff !important;
+    border-color: #dee1e6 !important;
   }
 
   header,
@@ -227,20 +250,104 @@
     display: none !important;
   }
 
+  .report-print-root {
+    max-width: 100% !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  .report-print-root > * + * {
+    margin-top: 14px !important;
+  }
+
+  /* Strip web-card chrome into clean editorial sections */
   .report-section,
   .cb-card {
     background: #ffffff !important;
     background-color: #ffffff !important;
     background-image: none !important;
     color: #0a0b0d !important;
-    border: 1px solid #dee1e6 !important;
+    border: none !important;
+    border-bottom: 1px solid #e5e7eb !important;
+    border-radius: 0 !important;
     box-shadow: none !important;
+    padding: 0 0 12px 0 !important;
+    margin-bottom: 12px !important;
+  }
+
+  /* Compact inner metric boxes & bullet items without web shadows/pills */
+  .report-print-root * {
+    box-shadow: none !important;
+  }
+
+  .report-print-root .w-10.h-10,
+  .report-print-root .w-11.h-11,
+  .report-print-root .w-12.h-12 {
+    display: none !important;
+  }
+
+  .report-print-root li,
+  .report-print-root .grid > div {
+    border-radius: 3px !important;
+    box-shadow: none !important;
+    padding: 7px 10px !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  .report-print-root .grid {
+    gap: 8px !important;
+  }
+
+  .report-print-root ul {
+    gap: 4px !important;
+  }
+
+  /* Dynamic pagination for analyst cards: keep each card intact, fit 2-3 per page */
+  .analyst-cards-grid {
+    display: block !important;
+  }
+
+  .analyst-card {
+    display: block !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+    background: #fafafa !important;
+    border: 1px solid #e5e7eb !important;
+    border-radius: 4px !important;
+    padding: 10px 12px !important;
+    margin-bottom: 10px !important;
+  }
+
+  .analyst-card > div,
+  .analyst-card .space-y-4,
+  .analyst-card .space-y-2\.5,
+  .analyst-card .space-y-2 {
+    margin-top: 0 !important;
+  }
+
+  .analyst-card p,
+  .analyst-card li {
+    font-size: 8.5pt !important;
+    line-height: 1.35 !important;
+  }
+
+  .analyst-card .p-4,
+  .analyst-card .p-6 {
+    padding: 6px 8px !important;
+    margin-bottom: 6px !important;
   }
 
   h1,
   h2,
   h3,
-  h4,
+  h4 {
+    color: #0a0b0d !important;
+    font-weight: 600 !important;
+    break-after: avoid !important;
+    page-break-after: avoid !important;
+  }
+
   strong {
     color: #0a0b0d !important;
     font-weight: 600 !important;
@@ -251,13 +358,13 @@
   span,
   td,
   th {
-    color: #5b616e !important;
+    color: #374151 !important;
   }
 
-  .break-inside-avoid,
-  .report-section {
+  p,
+  tr,
+  .break-inside-avoid {
     break-inside: avoid !important;
     page-break-inside: avoid !important;
-    margin-bottom: 1.5rem !important;
   }
 }

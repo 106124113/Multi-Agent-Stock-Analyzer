@@ -64,12 +64,16 @@ export const ReportView: React.FC<ReportViewProps> = ({ report, onBack, onRegene
 
   const handleExportPDF = () => {
     const originalTitle = document.title;
-    const reportDate = new Date(report.generated_at).toISOString().split('T')[0];
+    const d = new Date(report.generated_at);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const reportTimestamp = isNaN(d.getTime())
+      ? 'report'
+      : `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}-${pad(d.getMinutes())}-${pad(d.getSeconds())}`;
     const cleanSymbol = report.symbol.replace(/[^a-zA-Z0-9_-]/g, '');
     const cleanExch = report.exchange.replace(/[^a-zA-Z0-9_-]/g, '');
     const cleanCompany = (report.company_name || '').replace(/[^a-zA-Z0-9_ -]/g, '').trim().replace(/\s+/g, '_');
 
-    document.title = `${cleanSymbol}_${cleanExch}_${cleanCompany}_Research_Report_${reportDate}`;
+    document.title = `${cleanSymbol}_${cleanExch}_${cleanCompany}_Research_Report_${reportTimestamp}`;
     window.print();
     setTimeout(() => {
       document.title = originalTitle;
@@ -77,7 +81,7 @@ export const ReportView: React.FC<ReportViewProps> = ({ report, onBack, onRegene
   };
 
   return (
-    <div className="space-y-8 max-w-6xl mx-auto pb-20 print:p-0 print:m-0 print:max-w-none">
+    <div className="report-print-root space-y-8 max-w-6xl mx-auto pb-20 print:p-0 print:m-0 print:max-w-none">
       {/* Formal Institutional Print Memo Header */}
       <div className="hidden print:block pb-6 mb-6 border-b-2 border-[#0a0b0d]">
         <div className="flex items-center justify-between">
@@ -354,7 +358,7 @@ export const ReportView: React.FC<ReportViewProps> = ({ report, onBack, onRegene
 
       {/* TACTICAL EXECUTION & ACCUMULATION ROADMAP */}
       {report.execution_plan && (
-        <div className="report-section break-inside-avoid cb-card p-7 sm:p-10 rounded-[28px]">
+        <div className="no-print report-section cb-card p-7 sm:p-10 rounded-[28px]">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-5 border-b border-[#dee1e6] dark:border-white/10 mb-6 gap-3">
             <div className="flex items-center gap-3.5">
               <div className="w-11 h-11 rounded-full bg-[#0052ff]/10 border border-[#0052ff]/20 flex items-center justify-center text-[#0052ff] shrink-0">
@@ -738,11 +742,11 @@ export const ReportView: React.FC<ReportViewProps> = ({ report, onBack, onRegene
             </span>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <div className="analyst-cards-grid grid grid-cols-1 md:grid-cols-2 gap-5">
             {report.agent_runs.map((agent, idx) => (
               <div
                 key={idx}
-                className="bg-[#f7f7f7] dark:bg-[#0a0b0d] p-6 rounded-[22px] border border-[#dee1e6] dark:border-white/5 flex flex-col justify-between space-y-4 hover:border-[#0052ff]/40 transition-colors duration-150 shadow-sm"
+                className="analyst-card bg-[#f7f7f7] dark:bg-[#0a0b0d] p-6 rounded-[22px] border border-[#dee1e6] dark:border-white/5 flex flex-col justify-between space-y-4 hover:border-[#0052ff]/40 transition-colors duration-150 shadow-sm"
               >
                 <div>
                   {/* Card Header: Role & Verification Pill */}
