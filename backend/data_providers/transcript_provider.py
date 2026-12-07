@@ -1,8 +1,7 @@
-"""Earnings Call Transcripts Provider for EquiAgentic.
+"""Earnings Call Transcripts Provider for EquiAgentic (Cloud RAG).
 
-Queries indexed local earnings call transcripts for Nifty 100 stocks from ChromaDB
-using all-MiniLM-L6-v2 embeddings. Provides targeted qualitative insights from CEO/CFO
-commentary and institutional analyst Q&A.
+Queries indexed earnings call transcript chunks stored in Supabase PostgreSQL (pgvector)
+using lightweight cloud embeddings (no local PyTorch, sentence-transformers, or ChromaDB).
 """
 
 import asyncio
@@ -10,113 +9,106 @@ import logging
 import os
 from typing import Any, Dict, List, Optional
 
+import database
+from data_providers.cloud_embeddings import (
+    format_pgvector_literal,
+    get_embedding_async,
+    resolve_embedding_provider,
+)
+
 logger = logging.getLogger("equiagentic.data.transcripts")
 
-_RAG_ENGINE_INSTANCE = None
-_RAG_INITIALIZED = False
+_SEMANTIC_QUERIES: Dict[str, str] = {
+    "guidance_snippets": (
+        "management commentary growth outlook forward guidance capacity expansion revenue margin target"
+    ),
+    "risk_qa_snippets": (
+        "analyst question raw material inflation competition margin pressure demand slowdown litigation"
+    ),
+    "capex_debt_snippets": (
+        "debt repayment schedule capital expenditure capex borrowing liquidity working capital"
+    ),
+}
 
 
-def _get_local_rag_engine():
-    """Lazy-load the RAG engine and embedding model to keep server startup fast."""
-    global _RAG_ENGINE_INSTANCE, _RAG_INITIALIZED
-    if _RAG_INITIALIZED:
-        return _RAG_ENGINE_INSTANCE
+def _empty_transcript_payload() -> Dict[str, Any]:
+    return {
+        "has_transcripts": False,
+        "guidance_snippets": [],
+        "risk_qa_snippets": [],
+        "capex_debt_snippets": [],
+    }
 
-    _RAG_INITIALIZED = True
-    if os.environ.get("RENDER") or os.environ.get("DISABLE_TRANSCRIPT_RAG") == "1":
-        return None
+
+def _query_pgvector_sections(
+    symbol: str,
+    query_vectors: Dict[str, List[float]],
+    n_results: int = 2,
+) -> Dict[str, List[str]]:
+    """Query Supabase pgvector transcript_chunks table across all 3 semantic categories."""
+    clean_sym = str(symbol).split("-")[0].strip().upper()
+    sections: Dict[str, List[str]] = {k: [] for k in _SEMANTIC_QUERIES}
+
+    conn = database.get_db_connection()
     try:
-        os.environ["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1"
-        import chromadb
-        from sentence_transformers import SentenceTransformer
-
-        backend_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        # Prefer backend/chroma_db if present, else root chroma_db
-        db_path = os.path.join(backend_dir, "chroma_db")
-        if not os.path.exists(db_path):
-            alt_path = os.path.join(os.path.dirname(backend_dir), "chroma_db")
-            if os.path.exists(alt_path):
-                db_path = alt_path
-
-        if not os.path.exists(db_path):
-            logger.info("ChromaDB directory not found; transcripts disabled until indexed.")
-            return None
-
-        client = chromadb.PersistentClient(path=db_path)
-        collection = client.get_or_create_collection(name="equity_transcripts")
-        model = SentenceTransformer("all-MiniLM-L6-v2")
-
-        class SimpleRAGEngine:
-            def __init__(self, coll, mdl):
-                self.collection = coll
-                self.model = mdl
-
-            def query(self, query_text: str, symbol: str, n_results: int = 3) -> List[str]:
-                clean_sym = str(symbol).split('-')[0].strip().upper()
-                query_emb = self.model.encode(query_text).tolist()
-                res = self.collection.query(
-                    query_embeddings=[query_emb],
-                    n_results=n_results,
-                    where={"symbol": clean_sym}
-                )
-                docs = res.get("documents", [[]])[0]
-                return docs if docs else []
-
-        _RAG_ENGINE_INSTANCE = SimpleRAGEngine(collection, model)
-        logger.info("Local earnings call transcript vector store loaded successfully.")
-    except Exception as e:
-        logger.warning(f"Could not load local RAG engine: {e}")
-        _RAG_ENGINE_INSTANCE = None
-
-    return _RAG_ENGINE_INSTANCE
-
-
-def _sync_fetch_transcript_sections(symbol: str) -> Dict[str, Any]:
-    """Retrieve categorized transcript snippets for a symbol synchronously."""
-    engine = _get_local_rag_engine()
-    if not engine or not symbol:
-        return {
-            "has_transcripts": False,
-            "guidance_snippets": [],
-            "risk_qa_snippets": [],
-            "capex_debt_snippets": []
-        }
-
-    try:
-        guidance = engine.query(
-            query_text="management commentary growth outlook forward guidance capacity expansion revenue margin target",
-            symbol=symbol,
-            n_results=2
-        )
-        risks_qa = engine.query(
-            query_text="analyst question raw material inflation competition margin pressure demand slowdown litigation",
-            symbol=symbol,
-            n_results=2
-        )
-        capex_debt = engine.query(
-            query_text="debt repayment schedule capital expenditure capex borrowing liquidity working capital",
-            symbol=symbol,
-            n_results=2
-        )
-
-        has_data = bool(guidance or risks_qa or capex_debt)
-        return {
-            "has_transcripts": has_data,
-            "guidance_snippets": guidance,
-            "risk_qa_snippets": risks_qa,
-            "capex_debt_snippets": capex_debt
-        }
-    except Exception as e:
-        logger.warning(f"Error querying transcript store for {symbol}: {e}")
-        return {
-            "has_transcripts": False,
-            "guidance_snippets": [],
-            "risk_qa_snippets": [],
-            "capex_debt_snippets": []
-        }
+        cur = conn.cursor()
+        raw_cur = getattr(cur, "_cur", cur)
+        for section_key, vec in query_vectors.items():
+            vec_literal = format_pgvector_literal(vec)
+            raw_cur.execute(
+                """
+                SELECT content
+                FROM transcript_chunks
+                WHERE symbol = %s
+                ORDER BY embedding <=> %s::vector
+                LIMIT %s
+                """,
+                (clean_sym, vec_literal, n_results),
+            )
+            rows = raw_cur.fetchall()
+            snippets = []
+            for r in rows:
+                content = r["content"] if isinstance(r, dict) else r[0]
+                if content:
+                    snippets.append(content)
+            sections[section_key] = snippets
+        return sections
+    finally:
+        conn.close()
 
 
 async def fetch_transcript_insights(symbol: str) -> Dict[str, Any]:
-    """Asynchronously fetch earnings call transcript sections without blocking event loop."""
-    loop = asyncio.get_running_loop()
-    return await loop.run_in_executor(None, _sync_fetch_transcript_sections, symbol)
+    """Asynchronously fetch categorized earnings call snippets from Supabase pgvector."""
+    if os.environ.get("DISABLE_TRANSCRIPT_RAG") == "1":
+        return _empty_transcript_payload()
+
+    if not symbol or not database.is_postgres():
+        return _empty_transcript_payload()
+
+    if not resolve_embedding_provider():
+        logger.debug("No cloud embedding provider configured; skipping transcript RAG lookup.")
+        return _empty_transcript_payload()
+
+    try:
+        # Embed the 3 semantic queries concurrently (cached in RAM after first call)
+        keys = list(_SEMANTIC_QUERIES.keys())
+        vecs = await asyncio.gather(
+            *(get_embedding_async(_SEMANTIC_QUERIES[k], use_cache=True) for k in keys)
+        )
+        query_vectors: Dict[str, List[float]] = {
+            k: v for k, v in zip(keys, vecs) if v is not None
+        }
+        if not query_vectors:
+            return _empty_transcript_payload()
+
+        sections = await asyncio.to_thread(_query_pgvector_sections, symbol, query_vectors, 2)
+        has_data = any(bool(v) for v in sections.values())
+        return {
+            "has_transcripts": has_data,
+            "guidance_snippets": sections.get("guidance_snippets", []),
+            "risk_qa_snippets": sections.get("risk_qa_snippets", []),
+            "capex_debt_snippets": sections.get("capex_debt_snippets", []),
+        }
+    except Exception as e:
+        logger.warning(f"Error querying cloud transcript store for {symbol}: {e}")
+        return _empty_transcript_payload()

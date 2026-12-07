@@ -293,6 +293,30 @@ def init_db() -> None:
     """)
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_report_cache_expires ON report_cache(expires_at)")
 
+    if pg:
+        # Optional pgvector extension & cloud transcript chunks table (Supabase PostgreSQL)
+        try:
+            cursor.execute("CREATE EXTENSION IF NOT EXISTS vector")
+            cursor.execute("""
+            CREATE TABLE IF NOT EXISTS transcript_chunks (
+                id TEXT PRIMARY KEY,
+                symbol TEXT NOT NULL,
+                chunk_id INTEGER,
+                source TEXT,
+                source_url TEXT,
+                content TEXT NOT NULL,
+                embedding vector(384) NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+            """)
+            cursor.execute("CREATE INDEX IF NOT EXISTS idx_transcript_chunks_symbol ON transcript_chunks(symbol)")
+            conn.commit()
+        except Exception:
+            try:
+                conn._conn.rollback()
+            except Exception:
+                pass
+
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_stocks_symbol ON stocks(symbol)")
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_stocks_company ON stocks(company_name)")
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_stocks_sector ON stocks(sector)")

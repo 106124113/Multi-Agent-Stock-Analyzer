@@ -40,6 +40,8 @@ frontend/dist-ssr/
 *.db-shm
 *.backup*
 temp_imports/
+backend/chroma_db/
+chroma_db/
 
 # Environment Variables
 .env
